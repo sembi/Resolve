@@ -21,7 +21,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const raw = new PgStore();
   let inv: InvoiceSnapshot;
   let live = false;
-  try { if (c.mode === "live") { inv = await liveInvoiceSnapshot(raw); live = true; } else inv = await fixtureInvoice(raw, c.invoice_ref); }
+  try { if (c.mode === "live") { inv = await liveInvoiceSnapshot(raw, c.id); live = true; } else inv = await fixtureInvoice(raw, c.invoice_ref); }
   catch { inv = await fixtureInvoice(raw, c.invoice_ref); }
   const approvals = await approvalsFor(c.id);
   const simAdj = approvals.filter((a) => a.status === "simulated_applied").reduce((x, a) => x + Number(a.amount_minor), 0);

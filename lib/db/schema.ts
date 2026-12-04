@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -160,5 +160,73 @@ CREATE TABLE IF NOT EXISTS audit_log (
   action text NOT NULL,
   detail jsonb,
   at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ===== v2: buyer conversation, assistant turns, reviewed memory, per-thread Stripe binding =====
+ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_role_check;
+ALTER TABLE messages ADD CONSTRAINT messages_role_check CHECK (role IN ('buyer','analyst','assistant','system'));
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS client_msg_id text;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS turn_id bigint;
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'buyer';
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS meta jsonb;
+CREATE UNIQUE INDEX IF NOT EXISTS messages_client_id ON messages (case_id, client_msg_id) WHERE client_msg_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS assistant_turns (
+  id bigserial PRIMARY KEY,
+  case_id text NOT NULL REFERENCES cases(id),
+  buyer_message_id bigint NOT NULL UNIQUE,
+  model text,
+  by text NOT NULL,                -- openai | template
+  status text NOT NULL,            -- answered | clarifying | held_identity | needs_review
+  question text NOT NULL,
+  plan jsonb,
+  evidence jsonb,
+  reply text,
+  checks jsonb,
+  revision int,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'thread';
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS stripe_binding jsonb;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS archived_at timestamptz;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS memory_mode text;
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS thread_role text;
+UPDATE cases SET thread_role='primary' WHERE id IN ('case-relaydesk-live','case-tideway-gp') AND thread_role IS NULL;
+UPDATE cases SET kind='whatif' WHERE parent_case_id IS NOT NULL AND kind <> 'whatif';
+UPDATE cases c SET stripe_binding = jsonb_build_object('invoice_id', o.stripe_id, 'account_id', o.account_id) || COALESCE(o.data, '{}'::jsonb)
+  FROM stripe_objects o WHERE o.logical_key = 'invoice:INV-NQ-11' AND c.id = 'case-relaydesk-live' AND c.stripe_binding IS NULL;
+
+-- Reviewed, reusable facts (one per seller, debtor, agreement version, workspace and effective period).
+CREATE TABLE IF NOT EXISTS reviewed_facts (
+  id bigserial PRIMARY KEY,
+  seller text NOT NULL,
+  debtor_id text NOT NULL,
+  agreement_id text NOT NULL,
+  agreement_version text NOT NULL,
+  scope_field text NOT NULL,
+  scope_value text NOT NULL,
+  scope_label text,
+  effective_from text,
+  effective_through text,
+  source_record text NOT NULL,
+  source_version text NOT NULL,
+  link_key text NOT NULL,
+  origin_case text NOT NULL REFERENCES cases(id),
+  reviewer text NOT NULL,
+  status text NOT NULL DEFAULT 'active',   -- active | revoked
+  revoked_by text, revoked_at timestamptz, revoke_reason text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS reviewed_facts_key ON reviewed_facts (seller, debtor_id, agreement_id, agreement_version, scope_value, COALESCE(effective_from,''));
+
+CREATE TABLE IF NOT EXISTS fact_uses (
+  fact_id bigint NOT NULL REFERENCES reviewed_facts(id),
+  case_id text NOT NULL REFERENCES cases(id),
+  revision int NOT NULL,
+  outcome text NOT NULL,           -- reused | invalidated | revoked_hold
+  checks jsonb,
+  at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (fact_id, case_id, revision)
 );
 `;

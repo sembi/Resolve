@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { env } from "@/lib/env";
 import { json } from "@/lib/http";
 import { q } from "@/lib/db/pool";
-import { boundInvoice } from "@/lib/stripe/live";
+import { threadsForInvoice } from "@/lib/stripe/live";
 import { refreshPayment } from "@/lib/cases";
 
 export const runtime = "nodejs";
@@ -29,10 +29,10 @@ export async function POST(req: Request) {
   let outcome: Record<string, unknown> = { handled: false };
   try {
     if (HANDLED.has(event.type) && obj.object === "invoice") {
-      const b = await boundInvoice();
-      if (!b || b.invoice_id !== obj.id) outcome = { handled: false, reason: "Invoice is not the bound demo invoice" };
+      const threads = obj.id ? await threadsForInvoice(obj.id) : [];
+      if (!threads.length) outcome = { handled: false, reason: "Invoice is not bound to any conversation thread" };
       else {
-        const pc = await refreshPayment("webhook", event.id, event.type === "invoice.payment_failed" ? "failed" : "succeeded");
+        const pc = await refreshPayment(obj.id!, "webhook", event.id, event.type === "invoice.payment_failed" ? "failed" : "succeeded");
         outcome = { handled: true, invoice: pc.invoice_id, status: pc.status, payment_verified: pc.payment_verified, amount_paid: pc.amount_paid, amount_remaining: pc.amount_remaining };
       }
     }

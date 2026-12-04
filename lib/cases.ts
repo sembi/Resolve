@@ -6,15 +6,17 @@ import type { CaseEvent, CaseResult, InvoiceSnapshot } from "./engine/types";
 import { current } from "./engine/types";
 import { draftReply, openaiExtract, type Draft } from "./ai";
 import { stripeKeyKind } from "./env";
-import { boundInvoice, issuedCreditNotes, liveInvoiceSnapshot, verifyInvoicePayment, recordPayment } from "./stripe/live";
+import { boundInvoice, issuedCreditNotes, liveInvoiceSnapshot, verifyInvoicePayment, recordPayment, threadsForInvoice, type Binding } from "./stripe/live";
 import { requireVerifiedAccount, stripe } from "./stripe/client";
 import { usd } from "./engine/text";
 
 export interface CaseRow {
   id: string; invoice_ref: string; seller: string; mode: "live" | "simulation"; label: string; status: string; revision: number;
+  kind: "thread" | "whatif"; thread_role: string | null; archived_at: string | null; memory_mode: string | null; stripe_binding: Binding | null;
   parent_case_id: string | null; buyer_seen_at: string | null; buyer_seen_state: string | null; closed_at: string | null; created_at: string; updated_at: string;
 }
 
+/** ID of the first seeded Relaydesk live thread. Later fresh invoice runs create new primary threads. */
 export const LIVE_CASE = "case-relaydesk-live";
 export const GP_CASE = "case-tideway-gp";
 
@@ -25,11 +27,54 @@ export async function seedCases() {
     { id: GP_CASE, ref: "LIN-884", seller: "Tideway Linen", mode: "simulation", label: "Tideway Linen · Harborlight AP · LIN-884 (simulated upcoming bill)" },
   ];
   for (const d of defs) {
-    await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status) VALUES($1,$2,$3,$4,$5,'awaiting_question') ON CONFLICT (id) DO NOTHING", [d.id, d.ref, d.seller, d.mode, d.label]);
+    await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role) VALUES($1,$2,$3,$4,$5,'awaiting_question','thread','primary') ON CONFLICT (id) DO NOTHING", [d.id, d.ref, d.seller, d.mode, d.label]);
     const has = await q("SELECT 1 FROM buyer_links WHERE case_id=$1", [d.id]);
     if (!has.length) await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), d.id]);
   }
   return listCases();
+}
+
+/** The current primary Relaydesk thread on the live sandbox invoice (newest unarchived). */
+export async function currentLiveThread(): Promise<string | undefined> {
+  const r = await q<{ id: string }>("SELECT id FROM cases WHERE seller='Relaydesk' AND mode='live' AND kind='thread' AND thread_role='primary' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1");
+  return r[0]?.id;
+}
+
+/**
+ * Bind a freshly finalized sandbox invoice to a conversation thread. An unbound primary thread is bound in place;
+ * a thread already bound to an earlier invoice is archived (history kept) and a new primary thread with a new buyer link is created.
+ */
+export async function bindLiveThread(b: Binding, actor: string) {
+  const cur = await currentLiveThread();
+  if (cur) {
+    const existing = await boundInvoice(cur);
+    if (!existing || existing.invoice_id === b.invoice_id) {
+      await q("UPDATE cases SET stripe_binding=$2, updated_at=now() WHERE id=$1", [cur, JSON.stringify(b)]);
+      await audit(cur, actor, "bind_invoice", { invoice_id: b.invoice_id, run_id: b.run_id });
+      return { case_id: cur, created: false };
+    }
+    await q("UPDATE cases SET archived_at=now(), updated_at=now() WHERE kind='thread' AND seller='Relaydesk' AND mode='live' AND archived_at IS NULL AND stripe_binding->>'invoice_id' <> $1", [b.invoice_id]);
+    await audit(cur, actor, "archive_thread", { replaced_by_invoice: b.invoice_id });
+  }
+  const id = `case-nq-${randomBytes(3).toString("hex")}`;
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role,stripe_binding) VALUES($1,'INV-NQ-11','Relaydesk','live',$2,'awaiting_question','thread','primary',$3)",
+    [id, `Relaydesk · North Quay UK Billing · INV-NQ-11 (sandbox run ${b.run_id ?? ""})`.trim(), JSON.stringify(b)]);
+  await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), id]);
+  await audit(id, actor, "bind_invoice", { invoice_id: b.invoice_id, run_id: b.run_id, new_thread: true });
+  return { case_id: id, created: true };
+}
+
+/** A second conversation thread on the same invoice and buyer (independent question, events and decision). */
+export async function createSecondThread(parentId: string, actor: string) {
+  const p = await getCase(parentId);
+  if (!p || p.kind !== "thread") throw new Error("Unknown thread");
+  const id = `case-nq-b-${randomBytes(3).toString("hex")}`;
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role,stripe_binding) VALUES($1,$2,$3,$4,$5,'awaiting_question','thread','secondary',$6)",
+    [id, p.invoice_ref, p.seller, p.mode, `${p.seller} · follow-up thread on ${p.invoice_ref}`, p.stripe_binding ? JSON.stringify(p.stripe_binding) : null]);
+  const token = randomBytes(18).toString("base64url");
+  await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [token, id]);
+  await audit(id, actor, "create_thread", { parent: parentId });
+  return { id, token };
 }
 
 export async function listCases() {
@@ -53,15 +98,16 @@ export async function approvalsFor(id: string) {
 export async function paymentsFor(invoiceId: string) {
   return q<{ status: string; amount_minor: string | null; payment_ref: string | null; verified: boolean; via: string; event_id: string | null; created_at: string; detail: unknown }>("SELECT * FROM payments WHERE invoice_id=$1 ORDER BY created_at", [invoiceId]);
 }
+export interface MessageRow { id: number; role: "buyer" | "analyst" | "assistant" | "system"; subject: string | null; body: string; created_at: string; client_msg_id: string | null; turn_id: number | null; visibility: string; meta: Record<string, unknown> | null }
 export async function messagesFor(id: string) {
-  return q<{ id: number; role: string; subject: string | null; body: string; created_at: string }>("SELECT * FROM messages WHERE case_id=$1 ORDER BY id", [id]);
+  return q<MessageRow>("SELECT * FROM messages WHERE case_id=$1 ORDER BY id", [id]);
 }
 
 async function invoiceFor(c: CaseRow, raw: PgStore): Promise<{ inv: InvoiceSnapshot; note?: string }> {
   if (c.mode === "live") {
-    const bound = await boundInvoice();
-    if (bound && (stripeKeyKind() === "secret_test" || stripeKeyKind() === "restricted_test")) return { inv: await liveInvoiceSnapshot(raw) };
-    return { inv: await fixtureInvoice(raw, c.invoice_ref), note: "Sandbox invoice not prepared yet — showing the SIMULATED fixture bill. Prepare it on /setup." };
+    const bound = await boundInvoice(c.id);
+    if (bound && (stripeKeyKind() === "secret_test" || stripeKeyKind() === "restricted_test")) return { inv: await liveInvoiceSnapshot(raw, c.id) };
+    return { inv: await fixtureInvoice(raw, c.invoice_ref), note: "Sandbox invoice not prepared yet. This is the simulated fixture bill." };
   }
   return { inv: await fixtureInvoice(raw, c.invoice_ref) };
 }
@@ -161,6 +207,11 @@ export async function approve(caseId: string, revision: number, actor: string) {
   if (!Number.isInteger(amount) || amount <= 0) throw new ApprovalError("Invalid amount");
   // Guard: an earlier approval for this case already applied? Then a new credit needs fresh evidence via recompute.
   const prior = (await approvalsFor(caseId)).filter((a) => a.status === "applied" || a.status === "simulated_applied");
+  // An earlier credit on another thread of the same invoice never authorizes this one: the revision must already reflect it.
+  if (r.invoice.stripe?.invoice_id) {
+    const others = await q<{ case_id: string }>("SELECT a.case_id FROM approvals a JOIN cases c ON c.id=a.case_id WHERE a.status='applied' AND a.case_id<>$1 AND c.stripe_binding->>'invoice_id'=$2", [caseId, r.invoice.stripe.invoice_id]);
+    if (others.length && r.invoice.prior_credit_minor === 0) throw new ApprovalError("Another thread already credited this invoice; recompute against current Stripe state first");
+  }
   if (prior.length && d.outcome === "propose_credit_note" && r.invoice.prior_credit_minor === 0 && r.invoice.origin === "stripe_live")
     throw new ApprovalError("A credit was already applied; recompute against current Stripe state first");
 
@@ -172,13 +223,14 @@ export async function approve(caseId: string, revision: number, actor: string) {
     const detail = { simulated: true, note: d.outcome === "propose_draft_reduction" ? `SIMULATED: draft ${r.invoice.invoice_ref} corrected from ${usd(d.original_minor)} to ${usd(d.corrected_minor!)}; finalization and payment are separate steps.` : `SIMULATED: credit of ${usd(amount)} recorded; no Stripe write.`, corrected_minor: d.corrected_minor };
     await q("UPDATE approvals SET status='simulated_applied', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify(detail)]);
     await q("UPDATE cases SET status='adjusted', updated_at=now() WHERE id=$1", [caseId]);
+    await postSystem(caseId, `simcredit:${key}`, `Credit posted (simulated) · ${usd(amount)} · balance now ${usd(r.invoice.amount_remaining_minor - amount)}`, { kind: "credit", simulated: true, amount, amount_remaining: r.invoice.amount_remaining_minor - amount });
     return { replay: false, status: "simulated_applied", credit_note_id: null, detail };
   }
 
   try {
     await requireVerifiedAccount();
     const st = stripe();
-    const b = await boundInvoice();
+    const b = await boundInvoice(caseId);
     if (!b || b.invoice_id !== r.invoice.stripe?.invoice_id) throw new Error("Bound invoice changed since this revision");
     // Did an earlier attempt already succeed? (e.g. timeout after Stripe accepted the write)
     const notes = await issuedCreditNotes(b.invoice_id);
@@ -205,6 +257,7 @@ export async function approve(caseId: string, revision: number, actor: string) {
     await q("UPDATE approvals SET status='applied', credit_note_id=$2, detail=$3 WHERE idempotency_key=$1", [key, cn.id, JSON.stringify(detail)]);
     await q("UPDATE cases SET status='credit_issued', updated_at=now() WHERE id=$1", [caseId]);
     await audit(caseId, "system", "credit_note_issued", detail);
+    await postSystem(caseId, `credit:${cn.id}`, `Credit note posted · ${usd(cn.amount)} · balance now ${usd(after.amount_remaining)}`, { kind: "credit", credit_note: cn.number ?? cn.id, amount: cn.amount, amount_remaining: after.amount_remaining });
     return { replay: false, status: "applied", credit_note_id: cn.id, detail };
   } catch (e) {
     await q("UPDATE approvals SET status='failed', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify({ error: (e as Error).message })]);
@@ -212,19 +265,29 @@ export async function approve(caseId: string, revision: number, actor: string) {
   }
 }
 
-/** Re-fetch payment state for the bound invoice (explicit operator action; also used by the webhook). */
-export async function refreshPayment(via: "refetch" | "webhook", eventId: string | null, expectedStatus?: "succeeded" | "failed") {
-  const b = await boundInvoice();
-  if (!b) throw new Error("No bound invoice");
+/** Re-fetch payment state for one bound invoice (explicit operator action; also used by the webhook). */
+export async function refreshPayment(invoiceId: string, via: "refetch" | "webhook", eventId: string | null, expectedStatus?: "succeeded" | "failed") {
   await requireVerifiedAccount();
-  const pc = await verifyInvoicePayment(b.invoice_id);
+  const threads = await threadsForInvoice(invoiceId);
+  if (!threads.length) throw new Error("Invoice is not bound to any thread");
+  const pc = await verifyInvoicePayment(invoiceId);
+  const owner = threads[0].id;
   if (pc.payment_verified) {
-    await recordPayment(LIVE_CASE, b.invoice_id, "succeeded", via, true, pc.amount_paid, pc.payment_ref ?? null, eventId, pc);
-    await q("UPDATE cases SET status='resolved', closed_at=COALESCE(closed_at,now()), updated_at=now() WHERE id=$1", [LIVE_CASE]);
+    await recordPayment(owner, invoiceId, "succeeded", via, true, pc.amount_paid, pc.payment_ref ?? null, eventId, pc);
+    for (const t of threads) {
+      await q("UPDATE cases SET status='resolved', closed_at=COALESCE(closed_at,now()), updated_at=now() WHERE id=$1", [t.id]);
+      await postSystem(t.id, `paid:${invoiceId}`, `Payment received · ${usd(pc.amount_paid)} · invoice paid`, { kind: "payment", status: "succeeded", amount_paid: pc.amount_paid, ref: pc.payment_ref });
+    }
   } else if (expectedStatus === "failed") {
-    await recordPayment(LIVE_CASE, b.invoice_id, "failed", via, true, null, null, eventId, pc);
+    await recordPayment(owner, invoiceId, "failed", via, true, null, null, eventId, pc);
+    for (const t of threads) await postSystem(t.id, `payfail:${eventId ?? Date.now()}`, `Payment failed · ${usd(pc.amount_remaining)} still due`, { kind: "payment", status: "failed", amount_remaining: pc.amount_remaining });
   }
   return pc;
+}
+
+/** Post a conversation event (credit posted, payment) once, keyed so replays add nothing. */
+export async function postSystem(caseId: string, key: string, body: string, meta: Record<string, unknown>) {
+  await q("INSERT INTO messages(case_id,role,body,client_msg_id,visibility,meta) VALUES($1,'system',$2,$3,'buyer',$4) ON CONFLICT DO NOTHING", [caseId, body, key, JSON.stringify(meta)]);
 }
 
 export async function metrics() {

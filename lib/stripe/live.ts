@@ -6,10 +6,22 @@ import type { InvoiceSnapshot } from "../engine/types";
 import { getObject, requireVerifiedAccount, stripe } from "./client";
 import { LIVE_INVOICE_REF } from "./prepare";
 
-export async function boundInvoice() {
+export interface Binding { invoice_id: string; account_id: string; line_item_id: string; customer_id: string; subscription_id?: string; price_id?: string; run_id?: string; clock_id?: string }
+
+/** The Stripe sandbox invoice bound to one conversation thread (each fresh run binds a new thread). */
+export async function boundInvoice(caseId: string): Promise<Binding | undefined> {
+  const r = await q<{ stripe_binding: Binding | null }>("SELECT stripe_binding FROM cases WHERE id=$1", [caseId]);
+  return r[0]?.stripe_binding ?? undefined;
+}
+/** Threads (not what-if runs) bound to a Stripe invoice. */
+export async function threadsForInvoice(invoiceId: string) {
+  return q<{ id: string; status: string; archived_at: string | null; thread_role: string | null }>("SELECT id, status, archived_at, thread_role FROM cases WHERE kind='thread' AND stripe_binding->>'invoice_id'=$1 ORDER BY created_at", [invoiceId]);
+}
+/** The newest bound invoice from the preparation run (presenter tools). */
+export async function latestPreparedInvoice() {
   const o = await getObject(`invoice:${LIVE_INVOICE_REF}`);
   if (!o) return undefined;
-  return { invoice_id: o.stripe_id, account_id: o.account_id, ...(o.data as { line_item_id: string; customer_id: string; subscription_id: string; price_id: string; run_id: string }) };
+  return { invoice_id: o.stripe_id, account_id: o.account_id, ...(o.data as Omit<Binding, "invoice_id" | "account_id">) } as Binding;
 }
 
 export async function issuedCreditNotes(invoiceId: string) {
@@ -19,8 +31,8 @@ export async function issuedCreditNotes(invoiceId: string) {
 }
 
 /** Re-fetch the real sandbox invoice and bind it to the logical INV-NQ-11 record. */
-export async function liveInvoiceSnapshot(raw: RawStore): Promise<InvoiceSnapshot> {
-  const b = await boundInvoice();
+export async function liveInvoiceSnapshot(raw: RawStore, caseId: string): Promise<InvoiceSnapshot> {
+  const b = await boundInvoice(caseId);
   if (!b) throw new Error("No sandbox invoice is bound yet. Prepare it on /setup.");
   const account = await requireVerifiedAccount();
   if (account !== b.account_id) throw new Error("Bound invoice belongs to a different Stripe account");
