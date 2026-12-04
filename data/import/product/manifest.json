@@ -1,0 +1,9 @@
+{
+  "source": "fixtures/product/product.sqlite",
+  "tables": {
+    "agent_runs": 5741,
+    "billing_outbox": 14871,
+    "lifecycle": 46648,
+    "tickets": 14271
+  }
+}

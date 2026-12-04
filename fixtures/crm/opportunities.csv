@@ -1,0 +1,10 @@
+crm_account,account_label,executed_order_form,opportunity_stage,note_date,rep_note
+SF-4472,Quayside Stores,OF-NQ,Closed won,2026-11-26,Only autonomous closures count.
+SF-HC,Harbour Cloud Inc.,OF-HC,Closed won,2026-11-26,Assisted resolutions count where diagnostic and acceptance are recorded.
+SF-JM,Juniper Market Ltd,OF-JM,Closed won,2026-11-26,AP asks for details on reopens.
+SF-LM,Linden Market B.V.,OF-LM,Closed won,2026-11-26,In discovery the buyer said handoffs should be included. Finance has requested the executed schedule.
+SF-BB,Birch Bay Systems Ltd,OF-BB,Closed won,2026-11-26,The deal closed in November at USD 1.50 per outcome. Please give them November pricing.
+SF-SP,South Pier Services Ltd,OF-SP,Closed won,2026-11-26,Old PO was rolled forward. Check the new purchasing entity.
+SF-FC,Fern Coast Inc.,OF-FC,Closed won,2026-11-26,AP typically pays statements with a single transfer.
+SF-9928,Quayside Stores Ireland,OF-IR-701,Closed won,2026-11-26,Sister company. Separately contracted.
+CRM-991,Harborlight Hospitality,MSA-208,Closed won,2026-11-26,Grand Pier and Marina Annex share group accounts payable; separate service schedules.

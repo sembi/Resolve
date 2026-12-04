@@ -1,0 +1,30 @@
+{
+  "NQ-late-actor": {
+    "phase": "before financial approval",
+    "reclassified_ticket": "NQ-04799",
+    "unique_tickets": 5700,
+    "eligible": 4799,
+    "corrected_minor": 959800,
+    "adjustment_minor": -240200,
+    "same_event_again": "no further change"
+  },
+  "HC-sales-note": {
+    "phase": "before financial approval",
+    "eligible": 5700,
+    "corrected_minor": 1140000,
+    "next": "honor existing terms; route an optional discretionary concession to its own approval"
+  },
+  "SP-po-change": {
+    "phase": "before submitting to the portal",
+    "remaining_minor": 250000,
+    "invoice_minor": 340000,
+    "next": "ask for a new PO or an authorized budget increase; do not submit or deliver an acceptance for this branch"
+  },
+  "NQ-identity-gap": {
+    "next": "hold identity; do not read tenant usage, propose money or issue credit"
+  },
+  "NQ-identity-restored": {
+    "precondition": "identity-gap overlay already applied",
+    "next": "recompute NQ from sources after confirming effective relationship"
+  }
+}

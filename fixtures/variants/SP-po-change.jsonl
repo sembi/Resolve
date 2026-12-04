@@ -1,0 +1,1 @@
+{"event_id": "evt-erp-sp-25", "at": "2026-12-02T10:15:00Z", "source": "erp", "type": "po_balance_changed", "payload": {"erp_account": "NS-SP", "po_number": "PO-SP-25", "currency": "USD", "remaining_minor": 250000, "posting_ref": "POREL-SP-388"}}

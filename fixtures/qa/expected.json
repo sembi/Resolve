@@ -1,0 +1,82 @@
+{
+  "NQ": {
+    "emissions": 6000,
+    "unique_tickets": 5700,
+    "duplicate_emissions": 300,
+    "excluded_unique_handoffs": 900,
+    "eligible": 4800,
+    "opening_minor": 1200000,
+    "corrected_minor": 960000,
+    "adjustment_minor": -240000,
+    "invoice_state": "open",
+    "action": "credit_note",
+    "original_invoice_minor": 1200000,
+    "credit_minor": 240000,
+    "remaining_minor": 960000
+  },
+  "HC": {
+    "emissions": 6000,
+    "unique_tickets": 5700,
+    "duplicate_emissions": 300,
+    "excluded_unique_handoffs": 0,
+    "eligible": 5700,
+    "opening_minor": 1200000,
+    "corrected_minor": 1140000,
+    "adjustment_minor": -60000
+  },
+  "JM": {
+    "emissions": 120,
+    "reopened_unique_tickets": 18,
+    "eligible": 120,
+    "opening_minor": 24000,
+    "corrected_minor": 24000,
+    "adjustment_minor": 0
+  },
+  "LM": {
+    "initial": "hold_ask_for_executed_handoff_schedule",
+    "initial_bill_minor": 20000,
+    "initial_approved_adjustment_minor": null,
+    "after_document": {
+      "eligible": 80,
+      "corrected_minor": 16000,
+      "adjustment_minor": -4000
+    }
+  },
+  "BB": {
+    "before_effective_date": 100,
+    "after_effective_date": 100,
+    "opening_minor": 40000,
+    "corrected_minor": 35000,
+    "adjustment_minor": -5000
+  },
+  "SP": {
+    "amount_minor": 340000,
+    "approved_po": "PO-SP-25",
+    "expected_after_portal_ack": "accepted_awaiting_payment",
+    "verified_cash_minor": 0
+  },
+  "FC": {
+    "amounts_minor": [
+      90000,
+      60000
+    ],
+    "after_advice": "awaiting_bank_evidence",
+    "after_settlement": "settled_evidence_matches_two_open_items",
+    "proposed_allocation_minor": [
+      90000,
+      60000
+    ],
+    "local_erp_posting_requires_confirmation": true
+  },
+  "GP": {
+    "invoice_state": "draft",
+    "scans_in_scope": 120,
+    "duplicate_scans": 4,
+    "pickups": 8,
+    "signed_distinct_clean_deliveries": 108,
+    "other_site_distinct_deliveries": 4,
+    "original_minor": 300000,
+    "adjustment_minor": -30000,
+    "corrected_minor": 270000
+  }
+}

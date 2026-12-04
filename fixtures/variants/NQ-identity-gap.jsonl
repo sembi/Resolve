@@ -1,0 +1,1 @@
+{"event_id": "evt-retract-activation", "at": "2026-12-02T10:05:00Z", "source": "provisioning", "type": "activation_link_retracted", "payload": {"activation_id": "ACT-801", "reason": "Entitlement-to-workspace reference under review", "effective_from": "2026-11-01"}}

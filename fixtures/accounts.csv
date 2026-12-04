@@ -1,0 +1,7 @@
+buyer_key,legal_entity,country,erp_account,crm_account,product_tenant,stripe_customer_alias,invoice_currency
+HC,Harbour Cloud Inc.,CA,NS-HC,SF-HC,org-hc,stripe-customer-HC,USD
+JM,Juniper Market Ltd,GB,NS-JM,SF-JM,org-jm,stripe-customer-JM,USD
+LM,Linden Market B.V.,NL,NS-LM,SF-LM,org-lm,stripe-customer-LM,USD
+BB,Birch Bay Systems Ltd,IE,NS-BB,SF-BB,org-bb,stripe-customer-BB,USD
+SP,South Pier Services Ltd,GB,NS-SP,SF-SP,org-sp,stripe-customer-SP,USD
+FC,Fern Coast Inc.,US,NS-FC,SF-FC,org-fc,stripe-customer-FC,USD

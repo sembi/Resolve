@@ -1,0 +1,83 @@
+[
+  {
+    "buyer_key": "NQ",
+    "name": "North Quay Retail Ltd",
+    "invoice_refs": [
+      "INV-NQ-11"
+    ],
+    "fixture_stream": "inputs/NQ.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": true
+  },
+  {
+    "buyer_key": "HC",
+    "name": "Harbour Cloud Inc.",
+    "invoice_refs": [
+      "INV-HC-11"
+    ],
+    "fixture_stream": "inputs/HC.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "JM",
+    "name": "Juniper Market Ltd",
+    "invoice_refs": [
+      "INV-JM-11"
+    ],
+    "fixture_stream": "inputs/JM.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "LM",
+    "name": "Linden Market B.V.",
+    "invoice_refs": [
+      "INV-LM-11"
+    ],
+    "fixture_stream": "inputs/LM.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "BB",
+    "name": "Birch Bay Systems Ltd",
+    "invoice_refs": [
+      "INV-BB-11"
+    ],
+    "fixture_stream": "inputs/BB.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "SP",
+    "name": "South Pier Services Ltd",
+    "invoice_refs": [
+      "INV-SP-11"
+    ],
+    "fixture_stream": "inputs/SP.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "FC",
+    "name": "Fern Coast Inc.",
+    "invoice_refs": [
+      "INV-FC-11",
+      "INV-FC-11B"
+    ],
+    "fixture_stream": "inputs/FC.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  },
+  {
+    "buyer_key": "GP",
+    "name": "Grand Pier Hotel",
+    "invoice_refs": [
+      "LIN-884"
+    ],
+    "fixture_stream": "inputs/GP.jsonl",
+    "billing_period_utc": "2026-11",
+    "live_sandbox_candidate": false
+  }
+]
