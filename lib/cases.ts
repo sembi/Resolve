@@ -4,7 +4,7 @@ import { PgStore } from "./db/pgStore";
 import { fixtureInvoice, runCase } from "./engine/run";
 import type { CaseEvent, CaseResult, InvoiceSnapshot } from "./engine/types";
 import { current } from "./engine/types";
-import { draftReply, openaiExtract, type Draft } from "./ai";
+import { openaiExtract, type Draft } from "./ai";
 import { stripeKeyKind } from "./env";
 import { boundInvoice, issuedCreditNotes, liveInvoiceSnapshot, verifyInvoicePayment, recordPayment, threadsForInvoice, type Binding } from "./stripe/live";
 import { requireVerifiedAccount, stripe } from "./stripe/client";
@@ -134,8 +134,7 @@ export async function recompute(caseId: string, actor: string) {
   }
   const events = await caseEvents(caseId);
   const result = await runCase({ raw, invoice: inv, events, extractor: openaiExtract });
-  const draft = result.question ? await draftReply(result) : undefined;
-  const stored = { ...result, draft, invoice_source_note: note };
+  const stored = { ...result, invoice_source_note: note };
   const approvals = await approvalsFor(caseId);
   const appliedAny = approvals.some((a) => a.status === "applied" || a.status === "simulated_applied");
   return tx(async (cl) => {
@@ -146,7 +145,6 @@ export async function recompute(caseId: string, actor: string) {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [caseId, rev, l.key, v.version, l.from.type, l.from.id, l.to.type, l.to.id, l.rel, v.status, v.source, v.sourceRecord, v.sourceVersion, v.effectiveFrom ?? null, v.effectiveThrough ?? null, v.confirmedBy ?? null, v.note]);
     if (result.extraction) await cl.query("INSERT INTO ai_runs(case_id,revision,kind,model,status,output) VALUES($1,$2,'extraction',$3,$4,$5)", [caseId, rev, result.extraction.model ?? null, result.extraction.by, JSON.stringify(result.extraction)]);
-    if (draft) await cl.query("INSERT INTO ai_runs(case_id,revision,kind,model,status,output) VALUES($1,$2,'buyer_reply_draft',$3,$4,$5)", [caseId, rev, draft.model ?? null, draft.by, JSON.stringify(draft)]);
     const st = statusFor(result, appliedAny && result.decision.outcome === "explain_no_change");
     if (st && !c.closed_at) await cl.query("UPDATE cases SET status=$2 WHERE id=$1", [caseId, st]);
     await cl.query("INSERT INTO audit_log(case_id,actor,action,detail) VALUES($1,$2,'recompute',$3)", [caseId, actor, JSON.stringify({ revision: rev, outcome: result.decision.outcome, corrected_minor: result.decision.corrected_minor })]);
@@ -159,12 +157,16 @@ export async function deliverEvent(caseId: string, e: CaseEvent, actor: string) 
   const ins = await q("INSERT INTO case_events(case_id,event_id,type,source,at,payload,delivered_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (case_id,event_id) DO NOTHING RETURNING event_id",
     [caseId, e.event_id, e.type, e.source, e.at, JSON.stringify(e.payload), actor]);
   if (!ins.length) return { duplicate: true as const };
+  let followUp = false;
   if (e.type === "customer_message") {
-    const p = e.payload as { subject?: string; body?: string };
-    await q("INSERT INTO messages(case_id,role,subject,body,event_id) VALUES($1,'buyer',$2,$3,$4)", [caseId, p.subject ?? null, p.body ?? "", e.event_id]);
+    const p = e.payload as { subject?: string; body?: string; client_msg_id?: string };
+    followUp = !!(await latestResult(caseId))?.result.question;
+    await q("INSERT INTO messages(case_id,role,subject,body,event_id,client_msg_id) VALUES($1,'buyer',$2,$3,$4,$5) ON CONFLICT DO NOTHING", [caseId, p.subject ?? null, p.body ?? "", e.event_id, p.client_msg_id ?? `ev-${e.event_id}`.slice(0, 64)]);
     await q("UPDATE cases SET status='investigating' WHERE id=$1 AND status='awaiting_question'", [caseId]);
   }
   await audit(caseId, actor, "deliver_event", { event_id: e.event_id, type: e.type });
+  // A follow-up question never recomputes: the approval target stays stable and a question cannot create a credit.
+  if (followUp) return { duplicate: false as const, follow_up: true as const };
   return { duplicate: false as const, ...(await recompute(caseId, actor)) };
 }
 

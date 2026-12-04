@@ -13,7 +13,7 @@ export async function migrate() {
   return { version: SCHEMA_VERSION };
 }
 
-export interface ImportCursor { sourceIndex: number; offset: number; done: boolean; imported: Record<string, number>; dataset_version?: string; skipped?: boolean }
+export interface ImportCursor { sourceIndex: number; offset: number; done: boolean; imported: Record<string, number>; dataset_version?: string; skipped?: boolean; packaged_version?: string }
 
 let dsv: string | undefined;
 /** Version of the packaged source dataset: a hash over every raw source file the importer reads. */
@@ -36,7 +36,7 @@ export async function importStep(opts: { force?: boolean } = {}): Promise<Import
   let cur: ImportCursor = (await getState<ImportCursor>("import_cursor")) ?? { sourceIndex: 0, offset: 0, done: false, imported: {}, dataset_version: version };
   const total: Record<string, number> = {};
   // Seed once: the same dataset version is never imported twice. A different version is imported only when explicitly requested.
-  if (cur.done && (cur.dataset_version === version || !opts.force)) return { ...cur, skipped: true, total };
+  if (cur.done && (cur.dataset_version === version || !opts.force)) return { ...cur, skipped: true, total, packaged_version: version };
   if (cur.done && opts.force) { cur = { sourceIndex: 0, offset: 0, done: false, imported: {}, dataset_version: version }; await setState("import_cursor", cur); }
   cur.dataset_version = version;
   const deadline = Date.now() + 8000;

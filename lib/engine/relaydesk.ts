@@ -5,11 +5,17 @@ import type { AgreementInfo, CaseEvent, InvoiceSnapshot, UsageEvidence } from ".
 
 const s = (r: Row, k: string) => String(r[k] ?? "");
 
+export interface TicketClass {
+  outbox: Row[]; lifecycle: Row[]; byTicket: Map<string, Row[]>; finalActor: Map<string, string>; reopened: Set<string>;
+  distinct: string[]; eligible: string[]; humanClosed: string[]; unresolved: string[]; multi: string[]; extra: number;
+  overlays: UsageEvidence["overlays_applied"];
+}
+
 /**
- * §2 distinct tickets per UTC billing period; §3 only autonomous final resolution counts.
- * Reads only the verified tenant (ScopedStore enforces the grant).
+ * Per-ticket classification for the verified tenant in the billing period (§2 distinct per period; §3 final actor).
+ * Reads only the verified tenant (ScopedStore enforces the grant). Delivered audit corrections apply as overlays.
  */
-export async function relaydeskUsage(store: ScopedStore, inv: InvoiceSnapshot, agreement: AgreementInfo, tenant: string, events: CaseEvent[]): Promise<UsageEvidence & { unit_price_minor: number | null }> {
+export async function classifyTickets(store: ScopedStore, inv: InvoiceSnapshot, tenant: string, events: CaseEvent[]): Promise<TicketClass> {
   const inPeriod = (t: string) => t >= inv.period_start && t < inv.period_end_exclusive;
   const outbox = (await store.rows("product.billing_outbox", { tenant_id: tenant })).filter((r) => inPeriod(s(r, "occurred_at")) && s(r, "meter_name") === inv.meter_name);
   const lifecycle = (await store.rows("product.lifecycle", { tenant_id: tenant })).map((r) => ({ ...r }));
@@ -36,11 +42,36 @@ export async function relaydeskUsage(store: ScopedStore, inv: InvoiceSnapshot, a
     if (s(a, "action") === "reopened") reopened.add(s(a, "ticket_id"));
   }
   const distinct = [...byTicket.keys()];
-  const eligible = distinct.filter((t) => finalActor.get(t) === "ai");
-  const humanClosed = distinct.filter((t) => finalActor.get(t) && finalActor.get(t) !== "ai");
-  const unresolved = distinct.filter((t) => !finalActor.get(t));
-  const extra = outbox.length - distinct.length;
-  const multi = distinct.filter((t) => byTicket.get(t)!.length > 1);
+  return {
+    outbox, lifecycle, byTicket, finalActor, reopened, distinct, overlays,
+    eligible: distinct.filter((t) => finalActor.get(t) === "ai"),
+    humanClosed: distinct.filter((t) => finalActor.get(t) && finalActor.get(t) !== "ai"),
+    unresolved: distinct.filter((t) => !finalActor.get(t)),
+    multi: distinct.filter((t) => byTicket.get(t)!.length > 1),
+    extra: outbox.length - distinct.length,
+  };
+}
+
+/** One ticket explained: how often it was billed, who finally resolved it, and what §2/§3 allow. */
+export function ticketVerdict(c: TicketClass, ticket: string, unitMinor: number) {
+  const emissions = c.byTicket.get(ticket) ?? [];
+  const actor = c.finalActor.get(ticket) ?? null;
+  const allowedUnits = emissions.length && actor === "ai" ? 1 : 0;
+  return {
+    ticket_id: ticket, emissions: emissions.length, billed_minor: emissions.length * unitMinor,
+    final_actor: actor, reopened: c.reopened.has(ticket), allowed_units: allowedUnits, allowed_minor: allowedUnits * unitMinor,
+    over_minor: (emissions.length - allowedUnits) * unitMinor,
+    emission_ids: emissions.map((e) => s(e, "emission_id")),
+    lifecycle: c.lifecycle.filter((a) => s(a, "ticket_id") === ticket).map((a) => ({ activity_id: s(a, "activity_id"), action: s(a, "action"), actor_kind: s(a, "actor_kind"), occurred_at: s(a, "occurred_at") })),
+  };
+}
+
+/**
+ * §2 distinct tickets per UTC billing period; §3 only autonomous final resolution counts.
+ */
+export async function relaydeskUsage(store: ScopedStore, inv: InvoiceSnapshot, agreement: AgreementInfo, tenant: string, events: CaseEvent[]): Promise<UsageEvidence & { unit_price_minor: number | null }> {
+  const c = await classifyTickets(store, inv, tenant, events);
+  const { outbox, lifecycle, byTicket, reopened, distinct, eligible, humanClosed, unresolved, extra, multi, overlays } = c;
   const reopenedEligible = eligible.filter((t) => reopened.has(t)).length;
 
   const clause = (id: string) => agreement.clauses.find((c) => c.id === id)?.text ?? "";
