@@ -1,0 +1,1 @@
+{"event_id":"evt-HC-question","at":"2026-12-02T09:05:00Z","source":"buyer_portal","type":"customer_message","payload":{"buyer_key":"HC","invoice_ref":"INV-HC-11","subject":"Why are assisted tickets on our bill?","body":"Our staff did the final close on some tickets. Please remove those and check for double-counting."}}

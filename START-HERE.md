@@ -1,0 +1,15 @@
+# Build Stripe Resolve in Claude Code on the web
+Use your browser for the whole workflow. Claude runs its build and tests in a cloud workspace. Vercel hosts the app and handles its runtime credentials.
+
+1. On GitHub, create a private repository named stripe-resolve under the account you want to use for the hackathon. Enable **Add a README** to create main. On the repository page choose **Add file → Upload files**. Upload the downloaded starter ZIP as one file and commit it to main. If your browser already unzipped it, upload the contents of the stripe-resolve folder, including fixtures/, at the root instead.
+2. Open https://claude.ai/code and connect GitHub. Grant the Claude GitHub App access to stripe-resolve. Start a session with that repository and the default cloud environment. Paste this:
+
+   “Build Stripe Resolve in this cloud session. If the starter ZIP is present, extract the contents of its stripe-resolve folder into the repository root. Read CLAUDE.md, HACKATHON-SCOPE.md and fixtures/README.md. Implement the Relaydesk AI-agent billing dispute and the Tideway Linen service dispute. Use OpenAI inside the app, Stripe test billing for Relaydesk, and Vercel for hosting. Run the production build and fixture tests in this session. Provide a password-protected browser setup for the deployed app, push your branch and prepare a pull request. I will enter secrets in Vercel.”
+
+3. Review the changes in Claude Code, choose **Create PR** if one is not already open, then merge the pull request into main on GitHub.
+4. In Vercel, choose **Add New → Project**, import stripe-resolve, use the repository root and deploy from main. Connect managed Postgres, and set DATABASE_URL, OPENAI_API_KEY, OPENAI_MODEL, STRIPE_SECRET_KEY, STRIPE_EXPECTED_ACCOUNT_ID and DEMO_ADMIN_SECRET under the project’s Production environment variables. Choose your own random admin secret. Set STRIPE_EXPECTED_ACCOUNT_ID to the ID of the testing environment assigned by the organizer, and use a test secret key from that same environment. Enter secrets only in provider settings.
+5. Once Vercel gives you a stable URL, register https://<stable-domain>/api/stripe/webhook in the assigned Stripe test environment. Subscribe to invoice.payment_succeeded and invoice.payment_failed. Enter the endpoint signing secret as STRIPE_WEBHOOK_SECRET in Vercel Production and redeploy.
+6. Open the deployed app's protected /setup page. Follow its database setup step, verify the assigned Stripe account, explicitly load fixtures, and prepare the demo invoice. For steps that wait for usage totals or a Stripe test clock, the page should show status and allow you to return. Open the buyer and analyst views in separate tabs.
+7. Verify the original $12,000 Stripe invoice, a single $2,400 credit and a $9,600 test-card payment reflected in the app. Open the Tideway example to see a $300 reduction on the simulated draft. The project is ready to show once those checks pass.
+
+Official guides: https://code.claude.com/docs/en/web-quickstart · https://vercel.com/docs/git/vercel-for-github · https://vercel.com/docs/environment-variables · https://docs.stripe.com/webhooks

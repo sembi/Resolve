@@ -1,0 +1,1 @@
+{"event_id":"evt-BB-question","at":"2026-12-02T09:05:00Z","source":"buyer_portal","type":"customer_message","payload":{"buyer_key":"BB","invoice_ref":"INV-BB-11","subject":"Was our new rate applied?","body":"We signed the new USD 1.50 rate in November. Our draft shows USD 2 throughout. Can you check when it took effect?"}}

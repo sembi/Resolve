@@ -1,0 +1,4 @@
+po_number,erp_account,legal_entity,currency,remaining_minor,status
+PO-SP-24,NS-SP,South Pier Services Ltd,USD,0,closed
+PO-SP-25,NS-SP,South Pier Services Ltd,USD,400000,open
+PO-SP-GROUP,NS-SPG,South Pier Holdings Ltd,USD,1000000,open

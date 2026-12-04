@@ -1,0 +1,10 @@
+invoice_ref,erp_account,period,erp_status,currency,gross_minor,posted_open_balance_minor,po_number
+INV-NQ-11,AR-1844,2026-11,posted_open,USD,1200000,1200000,
+INV-HC-11,NS-HC,2026-11,unposted_workpaper,USD,1200000,,
+INV-JM-11,NS-JM,2026-11,unposted_workpaper,USD,24000,,
+INV-LM-11,NS-LM,2026-11,unposted_workpaper,USD,20000,,
+INV-BB-11,NS-BB,2026-11,unposted_workpaper,USD,40000,,
+INV-SP-11,NS-SP,2026-11,posted_open,USD,340000,340000,PO-SP-24
+INV-FC-11,NS-FC,2026-11,posted_open,USD,90000,90000,
+INV-FC-11B,NS-FC,2026-11,posted_open,USD,60000,60000,
+LIN-884,AR-708,2026-11,unposted_workpaper,USD,300000,,HL-802

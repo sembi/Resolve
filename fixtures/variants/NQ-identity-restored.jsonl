@@ -1,0 +1,1 @@
+{"event_id": "evt-restore-activation", "at": "2026-12-02T10:05:00Z", "source": "provisioning", "type": "activation_link_confirmed", "payload": {"activation_id": "ACT-801", "source_schedule": "SL-44", "entitlement": "ENT-914", "tenant_id": "wk_7f31", "effective_from": "2026-11-01", "checked_by": "Provisioning administrator"}}

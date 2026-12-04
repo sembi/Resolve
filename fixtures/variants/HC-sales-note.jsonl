@@ -1,0 +1,1 @@
+{"event_id": "evt-crm-hc-2", "at": "2026-12-02T10:15:00Z", "source": "crm", "type": "rep_note_received", "payload": {"crm_account": "SF-HC", "note_id": "note-HC-445", "rep_note": "I thought all staff-assisted tickets were free. Can we waive them?", "document_attached": false}}

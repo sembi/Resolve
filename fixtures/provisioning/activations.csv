@@ -1,0 +1,3 @@
+activation_id,seller,source_schedule,entitlement,tenant_id,workspace_label,environment,active_from,active_through
+ACT-801,Relaydesk,SL-44,ENT-914,wk_7f31,quay-live,production,2026-11-01,2027-10-31
+ACT-886,Relaydesk,SL-92,ENT-611,wk_7f32,quay-live-ie,production,2026-11-01,2027-10-31

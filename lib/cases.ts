@@ -1,0 +1,240 @@
+import { randomBytes } from "node:crypto";
+import { audit, q, tx } from "./db/pool";
+import { PgStore } from "./db/pgStore";
+import { fixtureInvoice, runCase } from "./engine/run";
+import type { CaseEvent, CaseResult, InvoiceSnapshot } from "./engine/types";
+import { current } from "./engine/types";
+import { draftReply, openaiExtract, type Draft } from "./ai";
+import { stripeKeyKind } from "./env";
+import { boundInvoice, issuedCreditNotes, liveInvoiceSnapshot, verifyInvoicePayment, recordPayment } from "./stripe/live";
+import { requireVerifiedAccount, stripe } from "./stripe/client";
+import { usd } from "./engine/text";
+
+export interface CaseRow {
+  id: string; invoice_ref: string; seller: string; mode: "live" | "simulation"; label: string; status: string; revision: number;
+  parent_case_id: string | null; buyer_seen_at: string | null; buyer_seen_state: string | null; closed_at: string | null; created_at: string; updated_at: string;
+}
+
+export const LIVE_CASE = "case-relaydesk-live";
+export const GP_CASE = "case-tideway-gp";
+
+/** Create the two showcase cases and their buyer links (explicit setup action; idempotent). */
+export async function seedCases() {
+  const defs = [
+    { id: LIVE_CASE, ref: "INV-NQ-11", seller: "Relaydesk", mode: "live", label: "Relaydesk · North Quay UK Billing · INV-NQ-11 (live sandbox invoice)" },
+    { id: GP_CASE, ref: "LIN-884", seller: "Tideway Linen", mode: "simulation", label: "Tideway Linen · Harborlight AP · LIN-884 (simulated upcoming bill)" },
+  ];
+  for (const d of defs) {
+    await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status) VALUES($1,$2,$3,$4,$5,'awaiting_question') ON CONFLICT (id) DO NOTHING", [d.id, d.ref, d.seller, d.mode, d.label]);
+    const has = await q("SELECT 1 FROM buyer_links WHERE case_id=$1", [d.id]);
+    if (!has.length) await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), d.id]);
+  }
+  return listCases();
+}
+
+export async function listCases() {
+  return q<CaseRow & { buyer_token: string }>("SELECT c.*, (SELECT token FROM buyer_links b WHERE b.case_id=c.id LIMIT 1) buyer_token FROM cases c ORDER BY c.created_at, c.id");
+}
+export async function getCase(id: string) {
+  return (await q<CaseRow>("SELECT * FROM cases WHERE id=$1", [id]))[0];
+}
+export async function caseByToken(token: string) {
+  return (await q<CaseRow>("SELECT c.* FROM buyer_links b JOIN cases c ON c.id=b.case_id WHERE b.token=$1", [token]))[0];
+}
+export async function caseEvents(id: string): Promise<(CaseEvent & { delivered_by: string; delivered_at: string })[]> {
+  return q("SELECT event_id, at, source, type, payload, delivered_by, delivered_at FROM case_events WHERE case_id=$1 ORDER BY seq", [id]);
+}
+export async function latestResult(id: string) {
+  return (await q<{ revision: number; result: CaseResult & { draft?: Draft; invoice_source_note?: string }; computed_at: string }>("SELECT revision, result, computed_at FROM case_results WHERE case_id=$1 ORDER BY revision DESC LIMIT 1", [id]))[0];
+}
+export async function approvalsFor(id: string) {
+  return q<{ revision: number; status: string; amount_minor: string; credit_note_id: string | null; idempotency_key: string; approved_by: string; approved_at: string; action: string; detail: Record<string, unknown> | null }>("SELECT * FROM approvals WHERE case_id=$1 ORDER BY revision", [id]);
+}
+export async function paymentsFor(invoiceId: string) {
+  return q<{ status: string; amount_minor: string | null; payment_ref: string | null; verified: boolean; via: string; event_id: string | null; created_at: string; detail: unknown }>("SELECT * FROM payments WHERE invoice_id=$1 ORDER BY created_at", [invoiceId]);
+}
+export async function messagesFor(id: string) {
+  return q<{ id: number; role: string; subject: string | null; body: string; created_at: string }>("SELECT * FROM messages WHERE case_id=$1 ORDER BY id", [id]);
+}
+
+async function invoiceFor(c: CaseRow, raw: PgStore): Promise<{ inv: InvoiceSnapshot; note?: string }> {
+  if (c.mode === "live") {
+    const bound = await boundInvoice();
+    if (bound && (stripeKeyKind() === "secret_test" || stripeKeyKind() === "restricted_test")) return { inv: await liveInvoiceSnapshot(raw) };
+    return { inv: await fixtureInvoice(raw, c.invoice_ref), note: "Sandbox invoice not prepared yet — showing the SIMULATED fixture bill. Prepare it on /setup." };
+  }
+  return { inv: await fixtureInvoice(raw, c.invoice_ref) };
+}
+
+function statusFor(r: CaseResult, approved: boolean) {
+  if (approved) return undefined;
+  switch (r.decision.outcome) {
+    case "identity_hold": return "identity_hold";
+    case "evidence_hold": return "evidence_hold";
+    case "explain_no_change": return "awaiting_reply";
+    default: return "awaiting_approval";
+  }
+}
+
+/** Recompute the case from sources + delivered events; persists a new revision, relationships and AI runs. */
+export async function recompute(caseId: string, actor: string) {
+  const c = await getCase(caseId);
+  if (!c) throw new Error("Unknown case");
+  const raw = new PgStore();
+  const { inv, note } = await invoiceFor(c, raw);
+  if (inv.origin !== "stripe_live") {
+    // Simulated approvals already applied to this simulated bill reduce what remains (no Stripe involved).
+    for (const a of await approvalsFor(caseId)) if (a.status === "simulated_applied") { inv.prior_credit_minor += Number(a.amount_minor); inv.amount_remaining_minor -= Number(a.amount_minor); }
+  }
+  const events = await caseEvents(caseId);
+  const result = await runCase({ raw, invoice: inv, events, extractor: openaiExtract });
+  const draft = result.question ? await draftReply(result) : undefined;
+  const stored = { ...result, draft, invoice_source_note: note };
+  const approvals = await approvalsFor(caseId);
+  const appliedAny = approvals.some((a) => a.status === "applied" || a.status === "simulated_applied");
+  return tx(async (cl) => {
+    const rev = (await cl.query("UPDATE cases SET revision=revision+1, updated_at=now() WHERE id=$1 RETURNING revision", [caseId])).rows[0].revision as number;
+    await cl.query("INSERT INTO case_results(case_id,revision,result) VALUES($1,$2,$3)", [caseId, rev, JSON.stringify(stored)]);
+    for (const l of result.identity.links) for (const v of l.versions)
+      await cl.query(`INSERT INTO relationships(case_id,revision,link_key,version,from_type,from_id,to_type,to_id,rel_type,status,source,source_record,source_version,effective_from,effective_through,confirmed_by,note)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+        [caseId, rev, l.key, v.version, l.from.type, l.from.id, l.to.type, l.to.id, l.rel, v.status, v.source, v.sourceRecord, v.sourceVersion, v.effectiveFrom ?? null, v.effectiveThrough ?? null, v.confirmedBy ?? null, v.note]);
+    if (result.extraction) await cl.query("INSERT INTO ai_runs(case_id,revision,kind,model,status,output) VALUES($1,$2,'extraction',$3,$4,$5)", [caseId, rev, result.extraction.model ?? null, result.extraction.by, JSON.stringify(result.extraction)]);
+    if (draft) await cl.query("INSERT INTO ai_runs(case_id,revision,kind,model,status,output) VALUES($1,$2,'buyer_reply_draft',$3,$4,$5)", [caseId, rev, draft.model ?? null, draft.by, JSON.stringify(draft)]);
+    const st = statusFor(result, appliedAny && result.decision.outcome === "explain_no_change");
+    if (st && !c.closed_at) await cl.query("UPDATE cases SET status=$2 WHERE id=$1", [caseId, st]);
+    await cl.query("INSERT INTO audit_log(case_id,actor,action,detail) VALUES($1,$2,'recompute',$3)", [caseId, actor, JSON.stringify({ revision: rev, outcome: result.decision.outcome, corrected_minor: result.decision.corrected_minor })]);
+    return { revision: rev, result: stored };
+  });
+}
+
+/** Deliver one event into a case. Replaying the same event ID changes nothing. */
+export async function deliverEvent(caseId: string, e: CaseEvent, actor: string) {
+  const ins = await q("INSERT INTO case_events(case_id,event_id,type,source,at,payload,delivered_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (case_id,event_id) DO NOTHING RETURNING event_id",
+    [caseId, e.event_id, e.type, e.source, e.at, JSON.stringify(e.payload), actor]);
+  if (!ins.length) return { duplicate: true as const };
+  if (e.type === "customer_message") {
+    const p = e.payload as { subject?: string; body?: string };
+    await q("INSERT INTO messages(case_id,role,subject,body,event_id) VALUES($1,'buyer',$2,$3,$4)", [caseId, p.subject ?? null, p.body ?? "", e.event_id]);
+    await q("UPDATE cases SET status='investigating' WHERE id=$1 AND status='awaiting_question'", [caseId]);
+  }
+  await audit(caseId, actor, "deliver_event", { event_id: e.event_id, type: e.type });
+  return { duplicate: false as const, ...(await recompute(caseId, actor)) };
+}
+
+/** Isolated pre-approval simulation run copying the parent's delivered events (never bound to Stripe). */
+export async function createSimulationRun(parentId: string, actor: string) {
+  const p = await getCase(parentId);
+  if (!p) throw new Error("Unknown case");
+  const id = `case-sim-${randomBytes(3).toString("hex")}`;
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,parent_case_id) VALUES($1,$2,$3,'simulation',$4,'awaiting_question',$5)",
+    [id, p.invoice_ref, p.seller, `Simulation run of ${p.invoice_ref} (isolated, pre-approval, no Stripe writes)`, parentId]);
+  await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), id]);
+  for (const e of await caseEvents(parentId)) if (e.type === "customer_message")
+    await q("INSERT INTO case_events(case_id,event_id,type,source,at,payload,delivered_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [id, e.event_id, e.type, e.source, e.at, JSON.stringify(e.payload), `copied from ${parentId}`]);
+  await audit(id, actor, "create_simulation_run", { parent: parentId });
+  await recompute(id, actor);
+  return id;
+}
+
+export class ApprovalError extends Error {}
+
+/**
+ * Analyst approval of the proposed correction for one specific case revision.
+ * Stable idempotency key per approved revision; replays return the original result with no new action.
+ */
+export async function approve(caseId: string, revision: number, actor: string) {
+  const c = await getCase(caseId);
+  if (!c) throw new ApprovalError("Unknown case");
+  const key = `resolve-${caseId}-rev${revision}`;
+  const existing = (await q<{ status: string; credit_note_id: string | null; detail: unknown }>("SELECT status, credit_note_id, detail FROM approvals WHERE idempotency_key=$1", [key]))[0];
+  if (existing && existing.status !== "failed") return { replay: true, ...existing };
+
+  const latest = await latestResult(caseId);
+  if (!latest || latest.revision !== revision) throw new ApprovalError(`Revision ${revision} is not the latest (${latest?.revision}). Review the current revision.`);
+  const r = latest.result;
+  if (c.mode === "live" && r.invoice.origin !== "stripe_live") throw new ApprovalError("This live case is not bound to a Stripe sandbox invoice yet. Prepare it on /setup and recompute; use a simulation run for fixture-only approvals.");
+  if (r.identity.status !== "verified") throw new ApprovalError("Identity is on hold — no financial action can be approved");
+  const d = r.decision;
+  if (d.outcome !== "propose_credit_note" && d.outcome !== "propose_draft_reduction") throw new ApprovalError(`Nothing to approve (${d.outcome})`);
+  const amount = Math.abs(d.adjustment_minor ?? 0);
+  if (!Number.isInteger(amount) || amount <= 0) throw new ApprovalError("Invalid amount");
+  // Guard: an earlier approval for this case already applied? Then a new credit needs fresh evidence via recompute.
+  const prior = (await approvalsFor(caseId)).filter((a) => a.status === "applied" || a.status === "simulated_applied");
+  if (prior.length && d.outcome === "propose_credit_note" && r.invoice.prior_credit_minor === 0 && r.invoice.origin === "stripe_live")
+    throw new ApprovalError("A credit was already applied; recompute against current Stripe state first");
+
+  await q(`INSERT INTO approvals(case_id,revision,idempotency_key,approved_by,action,amount_minor,status) VALUES($1,$2,$3,$4,$5,$6,'pending')
+    ON CONFLICT (case_id,revision) DO UPDATE SET status='pending', approved_at=now()`, [caseId, revision, key, actor, d.outcome, amount]);
+  await audit(caseId, actor, "approve", { revision, amount, outcome: d.outcome });
+
+  if (c.mode === "simulation" || r.invoice.origin !== "stripe_live") {
+    const detail = { simulated: true, note: d.outcome === "propose_draft_reduction" ? `SIMULATED: draft ${r.invoice.invoice_ref} corrected from ${usd(d.original_minor)} to ${usd(d.corrected_minor!)}; finalization and payment are separate steps.` : `SIMULATED: credit of ${usd(amount)} recorded; no Stripe write.`, corrected_minor: d.corrected_minor };
+    await q("UPDATE approvals SET status='simulated_applied', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify(detail)]);
+    await q("UPDATE cases SET status='adjusted', updated_at=now() WHERE id=$1", [caseId]);
+    return { replay: false, status: "simulated_applied", credit_note_id: null, detail };
+  }
+
+  try {
+    await requireVerifiedAccount();
+    const st = stripe();
+    const b = await boundInvoice();
+    if (!b || b.invoice_id !== r.invoice.stripe?.invoice_id) throw new Error("Bound invoice changed since this revision");
+    // Did an earlier attempt already succeed? (e.g. timeout after Stripe accepted the write)
+    const notes = await issuedCreditNotes(b.invoice_id);
+    let cn = notes.find((n) => n.metadata?.idempotency_key === key);
+    const inv = await st.invoices.retrieve(b.invoice_id);
+    if (!cn) {
+      const priorCredits = notes.filter((n) => n.status === "issued").reduce((a, n) => a + n.amount, 0);
+      if (inv.livemode) throw new Error("livemode invoice");
+      if (inv.status !== "open") throw new Error(`Invoice is ${inv.status}; a pre-payment credit note needs an open invoice`);
+      if (priorCredits !== r.invoice.prior_credit_minor || inv.amount_remaining !== r.invoice.amount_remaining_minor)
+        throw new Error(`Stripe state changed since revision ${revision} (remaining ${inv.amount_remaining}, credits ${priorCredits}). Recompute before approving.`);
+      if (amount > inv.amount_remaining) throw new Error("Credit exceeds remaining amount");
+      cn = await st.creditNotes.create({
+        invoice: b.invoice_id,
+        lines: [{ type: "invoice_line_item", invoice_line_item: b.line_item_id, amount, description: `Ineligible units under ${r.usage?.rule.clauses.map((x) => x.clause).join("/")}: ${(d.billed_units - (d.billable_units ?? 0)).toLocaleString()} × ${usd(d.unit_amount_minor)}` }],
+        memo: `Resolve case ${caseId} rev ${revision}: ${d.billable_units?.toLocaleString()} eligible of ${d.billed_units.toLocaleString()} billed.`,
+        metadata: { case_id: caseId, case_revision: String(revision), idempotency_key: key, approved_by: actor, invoice_ref: r.invoice.invoice_ref },
+      }, { idempotencyKey: key });
+    }
+    if (cn.livemode) throw new Error("livemode credit note");
+    if (cn.amount !== amount || cn.status !== "issued") throw new Error(`Credit note ${cn.id} is ${cn.status} for ${cn.amount}, expected issued ${amount}`);
+    const after = await st.invoices.retrieve(b.invoice_id);
+    const detail = { credit_note: cn.id, credit_note_number: cn.number, amount: cn.amount, pdf: cn.pdf, invoice_total: after.total, amount_remaining: after.amount_remaining, invoice_status: after.status, livemode: cn.livemode };
+    await q("UPDATE approvals SET status='applied', credit_note_id=$2, detail=$3 WHERE idempotency_key=$1", [key, cn.id, JSON.stringify(detail)]);
+    await q("UPDATE cases SET status='credit_issued', updated_at=now() WHERE id=$1", [caseId]);
+    await audit(caseId, "system", "credit_note_issued", detail);
+    return { replay: false, status: "applied", credit_note_id: cn.id, detail };
+  } catch (e) {
+    await q("UPDATE approvals SET status='failed', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify({ error: (e as Error).message })]);
+    throw new ApprovalError((e as Error).message);
+  }
+}
+
+/** Re-fetch payment state for the bound invoice (explicit operator action; also used by the webhook). */
+export async function refreshPayment(via: "refetch" | "webhook", eventId: string | null, expectedStatus?: "succeeded" | "failed") {
+  const b = await boundInvoice();
+  if (!b) throw new Error("No bound invoice");
+  await requireVerifiedAccount();
+  const pc = await verifyInvoicePayment(b.invoice_id);
+  if (pc.payment_verified) {
+    await recordPayment(LIVE_CASE, b.invoice_id, "succeeded", via, true, pc.amount_paid, pc.payment_ref ?? null, eventId, pc);
+    await q("UPDATE cases SET status='resolved', closed_at=COALESCE(closed_at,now()), updated_at=now() WHERE id=$1", [LIVE_CASE]);
+  } else if (expectedStatus === "failed") {
+    await recordPayment(LIVE_CASE, b.invoice_id, "failed", via, true, null, null, eventId, pc);
+  }
+  return pc;
+}
+
+export async function metrics() {
+  const [m] = await q<{ cases: string; closed: string; touches: string; handoffs: string; holds: string }>(`SELECT
+    (SELECT count(*) FROM cases) cases,
+    (SELECT count(*) FROM cases WHERE closed_at IS NOT NULL OR status IN ('adjusted','credit_issued','resolved')) closed,
+    (SELECT count(*) FROM audit_log WHERE actor <> 'system' AND action IN ('approve','send_reply','deliver_event','recompute','confirm')) touches,
+    (SELECT count(DISTINCT case_id) FROM audit_log WHERE action='recompute' AND detail->>'outcome' IN ('identity_hold','evidence_hold')) handoffs,
+    (SELECT count(*) FROM cases WHERE status IN ('identity_hold','evidence_hold')) holds`);
+  return m;
+}
+
+export { current };

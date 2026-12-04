@@ -1,0 +1,1 @@
+{"event_id":"evt-JM-question","at":"2026-12-02T09:05:00Z","source":"buyer_portal","type":"customer_message","payload":{"buyer_key":"JM","invoice_ref":"INV-JM-11","subject":"Are reopened tickets charged twice?","body":"A number of our tickets reopened. Can you show me whether the second close was billed again?"}}
