@@ -6,7 +6,9 @@ import { PgStore } from "@/lib/db/pgStore";
 import { fixtureInvoice } from "@/lib/engine/run";
 import { liveInvoiceSnapshot } from "@/lib/stripe/live";
 import { q } from "@/lib/db/pool";
-import { usd } from "@/lib/view";
+import { day, usd, when } from "@/lib/view";
+import Icon from "@/components/Icon";
+import { Bubble, Callout, Card, Disclosure, FunnelBars, Pill } from "@/components/ui";
 import { loadPlayable, PLAYABLE } from "@/lib/events";
 import type { InvoiceSnapshot } from "@/lib/engine/types";
 
@@ -29,39 +31,58 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const payments = inv.stripe ? await paymentsFor(inv.stripe.invoice_id) : [];
   const replied = messages.some((m) => m.role === "analyst");
   const r = latest?.result;
+  const d = r?.decision;
   const scripted = (() => { try { const p = PLAYABLE[c.invoice_ref]?.[0]; return p ? String((loadPlayable(p.file, p.step).payload as { body?: string }).body ?? "") : ""; } catch { return ""; } })();
   const isDraft = inv.kind === "reviewable_usage_draft";
 
+  const due = isDraft ? inv.total_minor - simAdj : inv.amount_remaining_minor;
+  const credit = inv.prior_credit_minor || simAdj;
+  const isPaid = inv.status === "paid" || payments.some((p) => p.status === "succeeded" && p.verified);
+  const [seller] = c.label.split(" · ");
+
   return (
-    <>
-      <h1>{isDraft ? "Your upcoming bill" : "Your invoice"} · {inv.invoice_ref}</h1>
-      {!live && <div className="banner b-sim">{isDraft ? "Upcoming bill preview (SIMULATED for this demo). It is not issued and cannot be paid here." : "SIMULATED bill — the sandbox invoice has not been prepared yet."}</div>}
-      <div className="panel">
-        <table><tbody>
-          <tr><td>Bill to</td><td>{inv.customer_label}</td></tr>
-          <tr><td>Service period</td><td>{inv.period_start.slice(0, 10)} – {new Date(Date.parse(inv.period_end_exclusive) - 1).toISOString().slice(0, 10)} (UTC)</td></tr>
-          <tr><td>Line</td><td>{inv.quantity.toLocaleString()} × {usd(inv.unit_amount_minor)} ({inv.meter_name.replace(/_/g, " ")}) = {usd(inv.line_amount_minor)}</td></tr>
-          <tr><td>Original total</td><td>{usd(inv.total_minor)}</td></tr>
-          {(inv.prior_credit_minor > 0 || simAdj > 0) && <tr><td>{isDraft ? "Approved correction (simulated draft)" : "Credit note"}</td><td>−{usd(inv.prior_credit_minor || simAdj)}</td></tr>}
-          <tr><td>{isDraft ? "Corrected draft" : "Amount due"}</td><td><b>{usd(isDraft ? inv.total_minor - simAdj : inv.amount_remaining_minor)}</b></td></tr>
-          <tr><td>Status</td><td>{inv.status}{payments.some((p) => p.status === "succeeded" && p.verified) ? " · payment received" : ""}</td></tr>
-        </tbody></table>
-        {live && inv.stripe?.hosted_invoice_url && inv.status === "open" && <p><a className="btn" href={inv.stripe.hosted_invoice_url} target="_blank">Pay invoice (Stripe test mode)</a> <span className="muted small">Test card 4242 4242 4242 4242, any future date, any CVC.</span></p>}
+    <div className="buyer-wrap">
+      {!live && <Callout tone="sim" title={isDraft ? "Upcoming bill preview · SIMULATED" : "SIMULATED bill"}>{isDraft ? "This bill has not been issued yet and cannot be paid here. It uses synthetic demo data." : "The sandbox invoice has not been prepared yet."}</Callout>}
+      <div className="card">
+        <div className="invoice-top">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <div className="row"><span className="brand-mark" style={{ width: 34, height: 34 }}><Icon name="invoice" size={17} /></span><div><b style={{ color: "var(--ink)" }}>{seller}</b><div className="small muted">{isDraft ? "Upcoming bill" : "Invoice"} <span className="mono">{inv.invoice_ref}</span>{inv.stripe?.number ? <> · {inv.stripe.number}</> : null}</div></div></div>
+            {isPaid ? <Pill tone="ok" dot>Paid</Pill> : isDraft ? <Pill tone="sim" dot>Draft</Pill> : <Pill tone="info" dot>{inv.status === "open" ? "Open" : inv.status}</Pill>}
+          </div>
+          <div style={{ marginTop: 18 }} className="muted small">{isPaid ? "Amount paid" : isDraft ? (simAdj ? "Corrected amount" : "Amount to be billed") : "Amount due"}</div>
+          <div className="invoice-amt">{usd(isPaid ? inv.total_minor - credit : due)}</div>
+          <div className="small muted">Billed to {inv.customer_label} · service period {day(inv.period_start)} – {day(new Date(Date.parse(inv.period_end_exclusive) - 1).toISOString())}</div>
+          {live && inv.stripe?.hosted_invoice_url && inv.status === "open" && !isPaid && <div style={{ marginTop: 18 }}>
+            <a className="btn lg" href={inv.stripe.hosted_invoice_url} target="_blank"><Icon name="card" size={16} />Pay {usd(due)}</a>
+            <div className="tiny muted" style={{ marginTop: 8 }}>Stripe test mode: card 4242 4242 4242 4242, any future date, any CVC. No real money moves.</div>
+          </div>}
+        </div>
+        <div className="invoice-lines">
+          <div className="inv-row"><div><div style={{ color: "var(--ink)", fontWeight: 600 }}>{inv.meter_name.replace(/_/g, " ").replace(/^\w/, (x) => x.toUpperCase())}</div><div className="small muted">{inv.quantity.toLocaleString()} × {usd(inv.unit_amount_minor)}</div></div><div>{usd(inv.line_amount_minor)}</div></div>
+          <div className="inv-row"><span className="muted">Original total</span><span>{usd(inv.total_minor)}</span></div>
+          {credit > 0 && <div className="inv-row"><span>{isDraft ? "Approved correction" : "Credit note"} {d?.simulated && <Pill tone="sim">simulated</Pill>}</span><span className="credit">−{usd(credit)}</span></div>}
+          <div className="inv-row total"><span>{isPaid ? "Paid" : isDraft ? "Corrected total" : "Amount due"}</span><span>{usd(isPaid ? inv.total_minor - credit : due)}</span></div>
+        </div>
       </div>
 
-      <div className="panel">
-        <h2>Conversation with Accounts Receivable</h2>
-        {messages.map((m) => <div key={m.id} style={{ marginBottom: 10 }}><span className={`badge ${m.role === "buyer" ? "b-neutral" : "b-ok"}`}>{m.role === "buyer" ? "You" : "AR team"}</span> <b>{m.subject}</b><pre>{m.body}</pre></div>)}
-        <BuyerAsk token={token} scripted={scripted} />
-      </div>
+      <Card title="Questions about this bill" sub="Messages go straight to the accounts receivable team.">
+        {!!messages.length && <div className="thread" style={{ marginBottom: 18 }}>
+          {messages.map((m) => <Bubble key={m.id} me={m.role === "buyer"} who={m.role === "buyer" ? "You" : `${seller} AR team`} at={when(m.created_at)} subject={m.subject}>{m.body}</Bubble>)}
+        </div>}
+        {messages.some((m) => m.role === "buyer") && !replied
+          ? <Callout title="Your question is with the AR team">They are reviewing it against your signed agreement and the recorded usage. The reply will appear here.</Callout>
+          : <BuyerAsk token={token} scripted={messages.length ? "" : scripted} />}
+      </Card>
 
-      {replied && r?.usage && <div className="panel">
-        <h2>Evidence shared with you</h2>
-        {r.usage.rule.clauses.map((cl) => <blockquote key={cl.clause}><b>Your agreement {cl.doc_id} {cl.clause}</b> — {cl.quote}</blockquote>)}
-        <table className="funnel"><tbody>{r.usage.funnel.map((f) => <tr key={f.label}><td>{f.label}</td><td className="v">{f.value < 0 ? "−" : ""}{Math.abs(f.value).toLocaleString()}</td></tr>)}</tbody></table>
-        {r.usage.examples.filter((e) => !/Agent run/.test(e.title)).map((ex) => <div key={ex.title}><h3>{ex.title}</h3><RowsTable rows={ex.rows.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => !["tenant_id", "producer_version", "dispatch_site"].includes(k))))} /></div>)}
-        {r.usage.excluded_items && <details><summary>Excluded movements ({r.usage.excluded_items.length})</summary><RowsTable rows={r.usage.excluded_items} /></details>}
-      </div>}
-    </>
+      {replied && r?.usage && <Card title="Evidence shared with you" sub="The clauses from your agreement and how your usage was counted.">
+        {r.usage.rule.clauses.map((cl) => <div className="quote" key={cl.clause}><div className="qh"><b>Your agreement {cl.doc_id} {cl.clause}</b></div><div className="qt">{cl.quote}</div></div>)}
+        <h3>How your usage was counted</h3>
+        <FunnelBars funnel={r.usage.funnel} />
+        <h3>Example records</h3>
+        {r.usage.examples.filter((e) => !/Agent run/.test(e.title)).map((ex) => <Disclosure key={ex.title} summary={ex.title} hint={`${ex.rows.length} rows`}><RowsTable rows={ex.rows.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => !["tenant_id", "producer_version", "dispatch_site"].includes(k))))} />{ex.caption && <p className="small muted" style={{ marginTop: 8 }}>{ex.caption}</p>}</Disclosure>)}
+        {r.usage.excluded_items && <Disclosure summary="Excluded movements" hint={`${r.usage.excluded_items.length}`}><RowsTable rows={r.usage.excluded_items} /></Disclosure>}
+      </Card>}
+      <p className="tiny faint" style={{ textAlign: "center" }}>This private link shows only your own bill. Powered by Stripe test mode.</p>
+    </div>
   );
 }
