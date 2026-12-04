@@ -7,7 +7,7 @@ import type { CaseResult, Extraction, ExtractorInput } from "./engine/types";
 
 export const aiConfigured = () => !!env.openaiKey();
 let client: OpenAI | undefined;
-const openai = () => (client ??= new OpenAI({ apiKey: env.openaiKey(), timeout: 25_000, maxRetries: 1 }));
+export const openai = () => (client ??= new OpenAI({ apiKey: env.openaiKey(), timeout: 25_000, maxRetries: 1 }));
 
 const Citation = z.object({ doc_id: z.string(), clause: z.string(), quote: z.string() });
 const ExtractionSchema = z.object({

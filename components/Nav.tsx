@@ -3,19 +3,15 @@ import { usePathname } from "next/navigation";
 import Icon from "./Icon";
 
 const items = [
-  { href: "/", label: "Overview", icon: "home", match: (p: string) => p === "/" },
-  { href: "/analyst", label: "Disputes", icon: "inbox", match: (p: string) => p.startsWith("/analyst") },
-  { href: "/setup", label: "Setup", icon: "settings", match: (p: string) => p.startsWith("/setup") },
+  { href: "/inbox", label: "Inbox", icon: "inbox", match: (p: string) => p.startsWith("/inbox") || p.startsWith("/analyst") },
+  { href: "/presenter", label: "Presenter tools", icon: "settings", match: (p: string) => p.startsWith("/presenter") },
 ];
 export default function Nav() {
   const p = usePathname() ?? "/";
-  const buyer = p.startsWith("/buyer");
   return (
     <>
-      <div className="side-label">{buyer ? "Customer portal" : "Accounts receivable"}</div>
-      {buyer
-        ? <span className="navlink active"><Icon name="invoice" />Your bill</span>
-        : items.map((i) => <a key={i.href} href={i.href} className={`navlink${i.match(p) ? " active" : ""}`}><Icon name={i.icon} />{i.label}</a>)}
+      <div className="side-label">Billing team</div>
+      {items.map((i) => <a key={i.href} href={i.href} className={`navlink${i.match(p) ? " active" : ""}`}><Icon name={i.icon} />{i.label}</a>)}
     </>
   );
 }

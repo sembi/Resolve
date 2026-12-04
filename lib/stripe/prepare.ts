@@ -25,6 +25,7 @@ export interface PrepState {
   clock_id?: string; customer_id?: string; subscription_id?: string;
   period_start?: number; period_end?: number;
   tenant?: string; tenant_via?: string;
+  bound_case?: string;
   batches?: { key: string; units: number; first: string; last: string }[];
   expected_units?: number;
   aggregated_units?: number; preview_units?: number;
@@ -225,6 +226,9 @@ export async function advancePrep(): Promise<PrepState> {
           throw new Error(`Invoice ${inv.id} is ${inv.status} with ${inv.amount_remaining} remaining — expected open/${s.expected_units! * 200}`);
         s.invoice_id = inv.id; s.line_item_id = line.id; s.hosted_invoice_url = inv.hosted_invoice_url ?? undefined; s.invoice_number = inv.number ?? undefined;
         await saveObject(`invoice:${LIVE_INVOICE_REF}`, "invoice", inv.id, account, false, { line_item_id: line.id, customer_id: s.customer_id, subscription_id: s.subscription_id, clock_id: s.clock_id, run_id: s.run_id, price_id: s.price_id });
+        const { bindLiveThread } = await import("../cases");
+        const bound = await bindLiveThread({ invoice_id: inv.id, account_id: account, line_item_id: line.id, customer_id: s.customer_id!, subscription_id: s.subscription_id, price_id: s.price_id, run_id: s.run_id, clock_id: s.clock_id }, "setup");
+        s.bound_case = bound.case_id;
         s.step = "done"; s.status = "done";
         return save(s, `Invoice ${inv.number ?? inv.id} finalized: OPEN, unpaid, ${line.quantity} metered units, $${(inv.total / 100).toFixed(2)} remaining`);
       }

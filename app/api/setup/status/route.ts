@@ -1,7 +1,8 @@
 import { configSummary } from "@/lib/env";
 import { operator } from "@/lib/http";
 import { dbConfigured, getState, q } from "@/lib/db/pool";
-import { importCounts } from "@/lib/db/importer";
+import { datasetVersion, importCounts } from "@/lib/db/importer";
+import { SCHEMA_VERSION } from "@/lib/db/schema";
 import { SOURCES } from "@/lib/sources/catalog";
 import { getPrep } from "@/lib/stripe/prepare";
 import { listCases } from "@/lib/cases";
@@ -14,7 +15,8 @@ export const GET = operator(async () => {
   if (!dbConfigured()) return { ...out, db: { connected: false, error: "DATABASE_URL not set" } };
   try {
     const meta = await q<{ version: number }>("SELECT version FROM schema_meta WHERE id=1").catch(() => []);
-    out.db = { connected: true, schema_version: meta[0]?.version ?? null };
+    out.db = { connected: true, schema_version: meta[0]?.version ?? null, expected_version: SCHEMA_VERSION };
+    out.dataset = { packaged: datasetVersion() };
     if (meta.length) {
       out.import = { counts: await importCounts(), cursor: await getState("import_cursor") };
       out.account_check = await getState("stripe_account_check");

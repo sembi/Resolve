@@ -5,7 +5,7 @@
 - **Showcase 1 — Relaydesk (live Stripe sandbox):** issued, unpaid metered invoice INV-NQ-11 for 6,000 outcomes × $2. Resolve traces Stripe → ERP AR-1844 → executed OF-NQ (§5 ENT-914/SL-44) → provisioning ACT-801 → workspace `wk_7f31`, excludes the Irish sister workspace, and counts 6,000 emissions → 5,700 distinct tickets → 4,800 autonomous resolutions. One approved $2,400 line-item credit note; buyer pays $9,600 by test card; signed webhook verifies payment.
 - **Showcase 2 — Tideway Linen (simulated draft):** LIN-884 → PO HL-802 → MSA-208 Schedule 4 → site P-17 → dispatch D-038. 120 scans → 116 movements → 108 signed clean deliveries → $2,700 (−$300). No product or code adapters exist for this seller.
 
-See **[DEPLOY.md](DEPLOY.md)** for Vercel setup, the `/setup` walkthrough, the smoke test and a three-minute demo script.
+See **[DEPLOY.md](DEPLOY.md)** for Vercel setup, the `/presenter` walkthrough, the smoke test and a three-minute demo script.
 
 ## Architecture
 | Layer | Where |
