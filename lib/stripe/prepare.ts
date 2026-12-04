@@ -123,27 +123,32 @@ export async function advancePrep(): Promise<PrepState> {
         return save(s, `Meter ${meter} (sum, event ${METER_EVENT}) and metered price ${price.id} ($2.00/unit, monthly) ready`);
       }
       case "customer": {
-        let clock: string | undefined;
-        const t0 = now();
-        if (s.strategy === "test_clock") {
-          const c = await st.testHelpers.testClocks.create({ frozen_time: t0, name: `Resolve ${s.run_id}` }, { idempotencyKey: `resolve-clock-${s.run_id}` });
-          clock = c.id; s.clock_id = c.id;
+        // Each sub-step persists its ID before the next one, so "Retry failed step" reuses what already exists.
+        if (s.strategy === "test_clock" && !s.clock_id) {
+          const c = await st.testHelpers.testClocks.create({ frozen_time: now(), name: `Resolve ${s.run_id}` }, { idempotencyKey: `resolve-clock-${s.run_id}` });
+          s.clock_id = c.id;
+          await save(s, `Test clock ${c.id} created`);
         }
-        const cust = await st.customers.create({
-          name: "North Quay UK Billing", description: "Logical alias sandbox-alias-702 (synthetic demo buyer)", test_clock: clock,
-          metadata: { seller: "Relaydesk", erp_debtor_id: "AR-1844", logical_alias: "sandbox-alias-702", invoice_ref: LIVE_INVOICE_REF, resolve_run: s.run_id },
-        }, { idempotencyKey: `resolve-customer-${s.run_id}` });
+        if (!s.customer_id) {
+          const cust = await st.customers.create({
+            name: "North Quay UK Billing", email: "ap@north-quay-uk.example", description: "Logical alias sandbox-alias-702 (synthetic demo buyer)", test_clock: s.clock_id,
+            metadata: { seller: "Relaydesk", erp_debtor_id: "AR-1844", logical_alias: "sandbox-alias-702", invoice_ref: LIVE_INVOICE_REF, resolve_run: s.run_id },
+          }, { idempotencyKey: `resolve-customer-${s.run_id}-v2` });
+          if (cust.livemode) throw new Error("livemode customer created — aborting");
+          s.customer_id = cust.id;
+          await saveObject(`customer:sandbox-alias-702`, "customer", cust.id, account, false, { run: s.run_id });
+          await save(s, `Customer ${cust.id} created${s.clock_id ? ` on test clock ${s.clock_id}` : ""}`);
+        }
         const sub = await st.subscriptions.create({
-          customer: cust.id, items: [{ price: s.price_id! }], collection_method: "send_invoice", days_until_due: 30,
+          customer: s.customer_id, items: [{ price: s.price_id! }], collection_method: "send_invoice", days_until_due: 30,
           metadata: { seller: "Relaydesk", invoice_ref: LIVE_INVOICE_REF, resolve_run: s.run_id },
         }, { idempotencyKey: `resolve-sub-${s.run_id}` });
-        if (cust.livemode || sub.livemode) throw new Error("livemode object created — aborting");
+        if (sub.livemode) throw new Error("livemode subscription created — aborting");
         const item = sub.items.data[0];
-        s.customer_id = cust.id; s.subscription_id = sub.id;
+        s.subscription_id = sub.id;
         s.period_start = item.current_period_start; s.period_end = item.current_period_end;
-        await saveObject(`customer:sandbox-alias-702`, "customer", cust.id, account, false, { run: s.run_id });
         s.step = "report_usage";
-        return save(s, `Customer ${cust.id} and subscription ${sub.id} (send_invoice, 30 days) created${clock ? ` on test clock ${clock}` : ""}; period ${new Date(s.period_start * 1000).toISOString()} → ${new Date(s.period_end * 1000).toISOString()}`);
+        return save(s, `Subscription ${sub.id} (send_invoice, 30 days) created; period ${new Date(s.period_start * 1000).toISOString()} → ${new Date(s.period_end * 1000).toISOString()}`);
       }
       case "report_usage": {
         const done = new Set((await q<{ batch_key: string }>("SELECT batch_key FROM meter_reports WHERE batch_key LIKE $1 AND status='reported'", [`${s.run_id}:%`])).map((r) => r.batch_key));

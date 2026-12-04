@@ -16,6 +16,7 @@ export interface AccountCheck {
   key_kind: string;
   expected_set: boolean;
   account_id?: string;
+  expected_account_id?: string;
   matches?: boolean;
   reason?: string;
   permission_issue?: boolean;
@@ -23,13 +24,13 @@ export interface AccountCheck {
 
 /** Read-only identity check. Never guesses: if identity cannot be read, the check fails closed. */
 export async function checkAccount(): Promise<AccountCheck> {
-  const base = { checked_at: new Date().toISOString(), key_kind: stripeKeyKind(), expected_set: /^acct_/.test(env.expectedAccount()) };
+  const base = { checked_at: new Date().toISOString(), key_kind: stripeKeyKind(), expected_set: /^acct_/.test(env.expectedAccount()), expected_account_id: env.expectedAccount() || undefined };
   if (base.key_kind !== "secret_test" && base.key_kind !== "restricted_test") return { ...base, ok: false, reason: `Key prefix not permitted (${base.key_kind}). Use sk_test_ or rk_test_.` };
   if (!base.expected_set) return { ...base, ok: false, reason: "STRIPE_EXPECTED_ACCOUNT_ID is not set to an acct_ ID" };
   try {
     const acct = await stripe().accounts.retrieve(null);
     const matches = acct.id === env.expectedAccount();
-    return { ...base, ok: matches, account_id: acct.id, matches, reason: matches ? undefined : "The key belongs to a different Stripe account than STRIPE_EXPECTED_ACCOUNT_ID. Writes are disabled." };
+    return { ...base, ok: matches, account_id: acct.id, matches, reason: matches ? undefined : "The key belongs to a different Stripe account than STRIPE_EXPECTED_ACCOUNT_ID. Writes are disabled. Use a key and an acct_ ID from the same assigned test environment (sandbox), then redeploy." };
   } catch (e) {
     const err = e as { type?: string; statusCode?: number; message?: string };
     const perm = err.type === "StripePermissionError" || err.statusCode === 403;

@@ -1,8 +1,11 @@
 /** Server-only configuration. Values are never returned to the browser; only presence/shape checks are. */
+/** Trim whitespace and surrounding quotes that often sneak in when pasting into a dashboard. */
+const clean = (v: string | undefined) => (v ?? "").trim().replace(/^["']|["']$/g, "").trim();
+
 export const env = {
-  stripeKey: () => process.env.STRIPE_SECRET_KEY ?? "",
-  expectedAccount: () => process.env.STRIPE_EXPECTED_ACCOUNT_ID ?? "",
-  webhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET ?? "",
+  stripeKey: () => clean(process.env.STRIPE_SECRET_KEY),
+  expectedAccount: () => clean(process.env.STRIPE_EXPECTED_ACCOUNT_ID),
+  webhookSecret: () => clean(process.env.STRIPE_WEBHOOK_SECRET),
   openaiKey: () => process.env.OPENAI_API_KEY ?? "",
   openaiModel: () => process.env.OPENAI_MODEL || "gpt-4.1-mini",
   adminSecret: () => process.env.DEMO_ADMIN_SECRET ?? "",

@@ -95,7 +95,7 @@ export default function SetupClient() {
           <h2>Verify the assigned Stripe test account (read-only)</h2>
           {acct && <p>
             {acct.ok ? <Badge ok>verified</Badge> : <Badge>not verified</Badge>} key <code>{acct.key_kind}</code>
-            {acct.account_id && <> · account <code>{mask(acct.account_id)}</code> {acct.matches ? <Badge ok>matches STRIPE_EXPECTED_ACCOUNT_ID</Badge> : <Badge>mismatch</Badge>}</>}
+            {acct.account_id && <> · account <code>{mask(acct.account_id)}</code> {acct.matches ? <Badge ok>matches STRIPE_EXPECTED_ACCOUNT_ID</Badge> : <><Badge>mismatch</Badge> expected <code>{mask(acct.expected_account_id)}</code></>}</>}
             <br /><span className="muted small">checked {acct.checked_at}</span>
             {acct.reason && <><br /><span className="err">{acct.reason}</span></>}
           </p>}
