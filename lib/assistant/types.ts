@@ -3,7 +3,8 @@ export type EvidenceRequest =
   | { kind: "usage_summary" }
   | { kind: "ticket_example"; ticket_id?: string | null; selector?: Selector | null }
   | { kind: "contract_clause"; clause: string }
-  | { kind: "invoice_status" };
+  | { kind: "invoice_status" }
+  | { kind: "account_scope" };
 
 export type Intent = "explain_charge" | "ticket_detail" | "counting_rule" | "invoice_status" | "scope_question" | "other";
 
@@ -43,5 +44,6 @@ export interface TurnRecord {
   evidence: EvidenceResult[];
   reply: string;
   checks: { passed: boolean; problems: string[]; cited: string[]; notes: string[] };
+  revision: number | null;
   created_at: string;
 }

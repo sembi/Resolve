@@ -65,3 +65,15 @@ export const when = (v: unknown) => {
   return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC", hour12: false }) + " UTC";
 };
 export const day = (v: string) => new Date(v).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+/** One plain status per conversation thread (inbox and case header). */
+export function threadStatus(status: string, outcome?: string): { label: string; tone: "info" | "ok" | "bad" | "warn" | "neutral" } {
+  if (status === "resolved") return { label: "Paid", tone: "ok" };
+  if (status === "credit_issued" || status === "adjusted") return { label: "Credit posted", tone: "ok" };
+  if (status === "identity_hold" || outcome === "identity_hold") return { label: "On hold", tone: "bad" };
+  if (status === "evidence_hold") return { label: "Needs evidence", tone: "bad" };
+  if (outcome === "propose_credit_note" || outcome === "propose_draft_reduction") return { label: "Needs your approval", tone: "info" };
+  if (status === "awaiting_question") return { label: "No question yet", tone: "neutral" };
+  return { label: "Answered", tone: "neutral" };
+}
+

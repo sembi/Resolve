@@ -54,7 +54,7 @@ export default function SetupClient() {
 
   if (!s) return <p className="muted">{err || "Loading status…"}</p>;
   const c = s.config ?? {};
-  const migrated = !!s.db?.schema_version;
+  const migrated = !!s.db?.schema_version && s.db.schema_version >= (s.db.expected_version ?? 1);
   const imported = s.import?.cursor?.done;
   const counts: Record<string, number> = Object.fromEntries((s.import?.counts ?? []).map((x: Any) => [x.source, Number(x.n)]));
   const acct = s.account_check as Any | undefined;
@@ -90,7 +90,7 @@ export default function SetupClient() {
 
         <Step n={2} state={stateOf("db")} title="Create the database tables" sub="Creates the Postgres schema. Safe to re-run.">
           <div className="row">
-            {s.db?.connected ? <Badge ok>connected</Badge> : <Badge>{s.db?.error ?? "not connected"}</Badge>} {migrated ? <Badge ok>schema v{s.db.schema_version}</Badge> : <Badge warn>not migrated</Badge>}
+            {s.db?.connected ? <Badge ok>connected</Badge> : <Badge>{s.db?.error ?? "not connected"}</Badge>} {migrated ? <Badge ok>schema v{s.db.schema_version}</Badge> : s.db?.schema_version ? <Badge warn>schema v{s.db.schema_version}, this build needs v{s.db.expected_version}</Badge> : <Badge warn>not migrated</Badge>}
             <button className={migrated ? "secondary" : ""} disabled={!!busy || !s.db?.connected} onClick={() => run("Migrate", () => post("/api/setup/migrate"))}>{migrated ? "Re-run migration" : "Migrate database"}</button>
           </div>
         </Step>
@@ -99,7 +99,8 @@ export default function SetupClient() {
           <div className="row" style={{ marginBottom: 12 }}>
             <button className={imported ? "secondary" : ""} disabled={!!busy || !migrated} onClick={importAll}>{imported ? "Re-check import and cases" : "Load simulation data"}</button>
             {imported ? <Badge ok>import complete</Badge> : <Badge warn>pending</Badge>}
-            {cases.length ? <Badge ok>{cases.length} cases</Badge> : null}
+            {cases.length ? <Badge ok>{cases.filter((x) => x.kind !== "whatif").length} threads</Badge> : null}
+            <span className="tiny muted">Dataset {s.import?.cursor?.dataset_version ?? "imported before versioning"}{s.dataset?.packaged && s.import?.cursor?.dataset_version !== s.dataset.packaged ? ` · this build packages ${s.dataset.packaged}` : ""}. Loading again skips an already-imported version.</span>
           </div>
           <details className="disc"><summary>Rows per source <span className="muted small">{(s.sources ?? []).length} sources</span></summary><div className="db"><div className="tablewrap"><table className="rows"><thead><tr><th>Source</th><th className="right">Rows</th></tr></thead><tbody>
             {(s.sources ?? []).map((x: Any) => <tr key={x.name}><td>{x.label} <span className="muted tiny mono">{x.name}</span></td><td className="right">{(counts[x.name] ?? 0).toLocaleString()}</td></tr>)}

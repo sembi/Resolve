@@ -35,7 +35,7 @@ export function templatePlan(p: PlanInput, error?: string): Plan {
     reqs.push({ kind: "invoice_status" });
   } else if (/irish|ireland|other (team|entity|workspace|company)|sister/.test(q)) {
     intent = "scope_question";
-    reqs.push({ kind: "usage_summary" });
+    reqs.push({ kind: "account_scope" });
   } else if (words <= 2 && !p.first_turn) {
     return { by: "template", intent: "other", clarifying_question: `Do you want me to go through the ${p.invoice_ref} charge again, or look at one specific ticket?`, evidence_requests: [], error };
   } else {
@@ -48,7 +48,7 @@ const PlanSchema = z.object({
   intent: z.enum(["explain_charge", "ticket_detail", "counting_rule", "invoice_status", "scope_question", "other"]),
   clarifying_question: z.string().nullable(),
   evidence_requests: z.array(z.object({
-    kind: z.enum(["usage_summary", "ticket_example", "contract_clause", "invoice_status"]),
+    kind: z.enum(["usage_summary", "ticket_example", "contract_clause", "invoice_status", "account_scope"]),
     ticket_id: z.string().nullable(),
     selector: z.enum(["employee_closed_billed_twice", "employee_closed", "autonomous"]).nullable(),
     clause: z.string().nullable(),
@@ -64,7 +64,7 @@ const planJson = {
       items: {
         type: "object", additionalProperties: false, required: ["kind", "ticket_id", "selector", "clause"],
         properties: {
-          kind: { type: "string", enum: ["usage_summary", "ticket_example", "contract_clause", "invoice_status"] },
+          kind: { type: "string", enum: ["usage_summary", "ticket_example", "contract_clause", "invoice_status", "account_scope"] },
           ticket_id: { type: ["string", "null"] },
           selector: { type: ["string", "null"], enum: ["employee_closed_billed_twice", "employee_closed", "autonomous", null] },
           clause: { type: ["string", "null"], description: "e.g. §2" },
@@ -80,7 +80,8 @@ Pick at most 4 requests from this menu:
 - ticket_example: one ticket's billing events and final resolution. Use ticket_id when the buyer names or refers to a ticket already discussed (use the known ticket list for "that one", "it", "this ticket"). Otherwise use a selector.
 - contract_clause: the signed clause text (clause label like "§2" counting, "§3" eligibility, "§1" price).
 - invoice_status: current balance, credit and payment state.
-Rules: For a first question disputing the bill, request usage_summary and the eligibility clause. For "how many times can one ticket count" request only contract_clause §2. If the question is ambiguous and the thread gives no way to resolve it, return no requests and one short clarifying_question. Never request anything outside the menu.`;
+- account_scope: which of the buyer's workspaces or sites this bill covers, and whether another entity's or team's usage was included. Use it for questions about other teams, entities, countries or accounts.
+Rules: For a first question disputing the bill, request usage_summary and the eligibility clause. For "how many times can one ticket count" request only contract_clause §2. Prefer reading evidence over asking. Only if no menu item could help and the thread gives no way to resolve the question, return no requests and one short clarifying_question. Never request anything outside the menu.`;
 
 export async function planTurn(p: PlanInput): Promise<Plan> {
   if (!aiConfigured()) return templatePlan(p, "OPENAI_API_KEY not set");

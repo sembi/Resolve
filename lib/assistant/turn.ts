@@ -17,7 +17,7 @@ const composeJson = { type: "object", additionalProperties: false, required: ["r
 
 function composeSystem(seller: string) {
   return `You are the ${seller} billing assistant replying to a buyer in a chat about their invoice. Write a short, plain-English answer (2-6 sentences, or a short list when giving counts).
-Use ONLY the facts provided; restate numbers and amounts exactly as written. Quote a clause only if it is in the facts. Cite the fact IDs you used.
+Use ONLY the facts provided; restate numbers and amounts exactly as written. When explaining a charge, give every count and its dollar amount from the facts (billed events, extra events, tickets closed by the buyer's employees, billable tickets) and the credit status, as a short list. Quote a clause only if it is in the facts. Cite the fact IDs you used.
 If a credit is only proposed, say it is waiting for approval by the billing team; never promise it. Never mention internal systems, workspace IDs, source code, other customers or employees' names. Do not invent anything.`;
 }
 
