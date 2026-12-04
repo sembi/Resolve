@@ -141,6 +141,20 @@ export interface Decision {
   simulated: boolean;
 }
 
+/** A customer match an analyst reviewed in an earlier case; it is revalidated against current sources before any reuse. */
+export interface ReviewedFact {
+  id: number; seller: string; debtor_id: string; agreement_id: string; agreement_version: string;
+  scope_field: string; scope_value: string; scope_label: string | null; effective_from: string | null; effective_through: string | null;
+  source_record: string; source_version: string; link_key: string; origin_case: string; reviewer: string;
+  status: "active" | "revoked"; revoke_reason?: string | null; created_at?: string;
+}
+export interface MemoryCheck {
+  outcome: "reused" | "invalidated" | "revoked" | "none";
+  fact_id?: number; origin_case?: string; reviewer?: string;
+  checks: { label: string; ok: boolean }[];
+  message: string;
+}
+
 export interface CaseResult {
   computed_at: string;
   invoice: InvoiceSnapshot;
@@ -157,6 +171,7 @@ export interface CaseResult {
     candidates: Candidate[];
   };
   usage?: UsageEvidence;
+  memory?: MemoryCheck;
   decision: Decision;
   access_log: AccessEntry[];
   events_applied: string[];

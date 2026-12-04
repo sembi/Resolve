@@ -132,7 +132,7 @@ export async function resolveTenant(store: ScopedStore, inv: InvoiceSnapshot, ch
   for (const e of ents) {
     const c = citedIds(ex, agreement, /^ENT-\d+$/).find((i) => i.id === e)!;
     book.add(`agreement:${e}`, agrNode, { type: "entitlement", id: e }, "defines_entitlement",
-      { status: "verified", source: "contracts.document", sourceRecord: `${agreement.document_id} ${c.citation.clause}`, sourceVersion: "text", note: `Cited: “${c.citation.quote}” (${c.provenance})` });
+      { status: "verified", source: "contracts.document", sourceRecord: `${agreement.document_id} ${c.citation.clause}`, sourceVersion: recordVersion({ document_id: agreement.document_id, text: agreement.text }), note: `Cited: “${c.citation.quote}” (${c.provenance})` });
   }
   if (!ents.size || !schedules.size) {
     return { ...identity, status: "hold", hold_reason: "The agreement's entitlement or provisioning schedule could not be cited", required_action: "Ask contract operations which entitlement this agreement covers" };

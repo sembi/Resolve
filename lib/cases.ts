@@ -8,6 +8,7 @@ import { openaiExtract, type Draft } from "./ai";
 import { stripeKeyKind } from "./env";
 import { boundInvoice, issuedCreditNotes, liveInvoiceSnapshot, verifyInvoicePayment, recordPayment, threadsForInvoice, type Binding } from "./stripe/live";
 import { requireVerifiedAccount, stripe } from "./stripe/client";
+import { memoryFor } from "./memory";
 import { usd } from "./engine/text";
 
 export interface CaseRow {
@@ -133,7 +134,10 @@ export async function recompute(caseId: string, actor: string) {
     for (const a of await approvalsFor(caseId)) if (a.status === "simulated_applied") { inv.prior_credit_minor += Number(a.amount_minor); inv.amount_remaining_minor -= Number(a.amount_minor); }
   }
   const events = await caseEvents(caseId);
-  const result = await runCase({ raw, invoice: inv, events, extractor: openaiExtract });
+  // What-if runs choose how memory applies (use | ignore | revoked) and never write memory use.
+  let memory = await memoryFor(inv.seller, inv.erp_debtor_id);
+  if (c.kind === "whatif") memory = c.memory_mode === "ignore" ? [] : c.memory_mode === "revoked" ? memory.map((f) => ({ ...f, status: "revoked" as const, revoke_reason: f.revoke_reason ?? "what-if: memory revoked" })) : memory;
+  const result = await runCase({ raw, invoice: inv, events, extractor: openaiExtract, memory });
   const stored = { ...result, invoice_source_note: note };
   const approvals = await approvalsFor(caseId);
   const appliedAny = approvals.some((a) => a.status === "applied" || a.status === "simulated_applied");
@@ -145,6 +149,10 @@ export async function recompute(caseId: string, actor: string) {
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
         [caseId, rev, l.key, v.version, l.from.type, l.from.id, l.to.type, l.to.id, l.rel, v.status, v.source, v.sourceRecord, v.sourceVersion, v.effectiveFrom ?? null, v.effectiveThrough ?? null, v.confirmedBy ?? null, v.note]);
     if (result.extraction) await cl.query("INSERT INTO ai_runs(case_id,revision,kind,model,status,output) VALUES($1,$2,'extraction',$3,$4,$5)", [caseId, rev, result.extraction.model ?? null, result.extraction.by, JSON.stringify(result.extraction)]);
+    if (c.kind === "thread" && result.memory?.fact_id) {
+      const o = result.memory.outcome === "revoked" ? "revoked_hold" : result.memory.outcome;
+      await cl.query("INSERT INTO fact_uses(fact_id,case_id,revision,outcome,checks) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [result.memory.fact_id, caseId, rev, o, JSON.stringify(result.memory.checks)]);
+    }
     const st = statusFor(result, appliedAny && result.decision.outcome === "explain_no_change");
     if (st && !c.closed_at) await cl.query("UPDATE cases SET status=$2 WHERE id=$1", [caseId, st]);
     await cl.query("INSERT INTO audit_log(case_id,actor,action,detail) VALUES($1,$2,'recompute',$3)", [caseId, actor, JSON.stringify({ revision: rev, outcome: result.decision.outcome, corrected_minor: result.decision.corrected_minor })]);
@@ -171,16 +179,16 @@ export async function deliverEvent(caseId: string, e: CaseEvent, actor: string) 
 }
 
 /** Isolated pre-approval simulation run copying the parent's delivered events (never bound to Stripe). */
-export async function createSimulationRun(parentId: string, actor: string) {
+export async function createSimulationRun(parentId: string, actor: string, memoryMode: "use" | "ignore" | "revoked" = "use") {
   const p = await getCase(parentId);
   if (!p) throw new Error("Unknown case");
   const id = `case-sim-${randomBytes(3).toString("hex")}`;
-  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,parent_case_id) VALUES($1,$2,$3,'simulation',$4,'awaiting_question',$5)",
-    [id, p.invoice_ref, p.seller, `Simulation run of ${p.invoice_ref} (isolated, pre-approval, no Stripe writes)`, parentId]);
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,parent_case_id,kind,memory_mode) VALUES($1,$2,$3,'simulation',$4,'awaiting_question',$5,'whatif',$6)",
+    [id, p.invoice_ref, p.seller, `What-if run of ${p.invoice_ref} (isolated, no Stripe writes, memory: ${memoryMode})`, parentId, memoryMode]);
   await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), id]);
   for (const e of await caseEvents(parentId)) if (e.type === "customer_message")
     await q("INSERT INTO case_events(case_id,event_id,type,source,at,payload,delivered_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [id, e.event_id, e.type, e.source, e.at, JSON.stringify(e.payload), `copied from ${parentId}`]);
-  await audit(id, actor, "create_simulation_run", { parent: parentId });
+  await audit(id, actor, "create_simulation_run", { parent: parentId, memory_mode: memoryMode });
   await recompute(id, actor);
   return id;
 }
@@ -294,11 +302,11 @@ export async function postSystem(caseId: string, key: string, body: string, meta
 
 export async function metrics() {
   const [m] = await q<{ cases: string; closed: string; touches: string; handoffs: string; holds: string }>(`SELECT
-    (SELECT count(*) FROM cases) cases,
-    (SELECT count(*) FROM cases WHERE closed_at IS NOT NULL OR status IN ('adjusted','credit_issued','resolved')) closed,
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL) cases,
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND (closed_at IS NOT NULL OR status IN ('adjusted','credit_issued','resolved'))) closed,
     (SELECT count(*) FROM audit_log WHERE actor <> 'system' AND action IN ('approve','send_reply','deliver_event','recompute','confirm')) touches,
-    (SELECT count(DISTINCT case_id) FROM audit_log WHERE action='recompute' AND detail->>'outcome' IN ('identity_hold','evidence_hold')) handoffs,
-    (SELECT count(*) FROM cases WHERE status IN ('identity_hold','evidence_hold')) holds`);
+    (SELECT count(DISTINCT a.case_id) FROM audit_log a JOIN cases c ON c.id=a.case_id WHERE c.kind='thread' AND a.action='recompute' AND a.detail->>'outcome' IN ('identity_hold','evidence_hold')) handoffs,
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND status IN ('identity_hold','evidence_hold')) holds`);
   return m;
 }
 

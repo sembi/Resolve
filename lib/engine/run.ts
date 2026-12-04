@@ -4,7 +4,8 @@ import { resolveCommercialChain, resolveDispatchSite, resolveTenant } from "./id
 import { relaydeskUsage } from "./relaydesk";
 import { tidewayUsage } from "./tideway";
 import { usd } from "./text";
-import type { CaseEvent, CaseResult, Decision, Extraction, Extractor, InvoiceSnapshot } from "./types";
+import type { CaseEvent, CaseResult, Decision, Extraction, Extractor, InvoiceSnapshot, MemoryCheck, ReviewedFact } from "./types";
+import { current } from "./types";
 import { SELLER_ADAPTERS } from "../sources/catalog";
 
 /** Build the logical (simulated) bill from the Stripe fixture baseline. Live cases use the real Stripe invoice instead. */
@@ -29,9 +30,38 @@ export interface RunInput {
   events: CaseEvent[];
   extractor?: Extractor;
   now?: string;
+  /** Reviewed customer matches on file for this seller (omitted or empty = none). */
+  memory?: ReviewedFact[];
 }
 
-export async function runCase({ raw, invoice, events, extractor, now = new Date().toISOString() }: RunInput): Promise<CaseResult> {
+/**
+ * Revalidate a remembered match against the links derived from current sources. Memory never replaces derivation:
+ * it is reused only when the agreement version, the authorizing record version, the workspace and the period all still match.
+ */
+export function checkMemory(identity: CaseResult["identity"], invoice: InvoiceSnapshot, agreementId: string | undefined, memory: ReviewedFact[] = []): MemoryCheck {
+  const facts = memory.filter((f) => f.seller === invoice.seller && f.debtor_id === invoice.erp_debtor_id && f.agreement_id === agreementId)
+    .sort((a, b) => (a.status === b.status ? b.id - a.id : a.status === "active" ? -1 : 1));
+  const f = facts[0];
+  if (!f) return { outcome: "none", checks: [], message: "No reviewed customer match on file; matched from source records." };
+  if (f.status === "revoked") return { outcome: "revoked", fact_id: f.id, origin_case: f.origin_case, reviewer: f.reviewer, checks: [{ label: "Reviewed match is active", ok: false }],
+    message: `The customer match reviewed in ${f.origin_case} was revoked${f.revoke_reason ? ` (${f.revoke_reason})` : ""}. Usage is not read until provisioning reconfirms ${f.source_record} for ${f.agreement_id}.` };
+  const agr = identity.links.find((l) => l.key.startsWith("agreement:"));
+  const auth = identity.links.find((l) => l.key === f.link_key);
+  const cv = auth ? current(auth) : undefined;
+  const covers = (!f.effective_from || f.effective_from <= invoice.period_start) && (!f.effective_through || f.effective_through >= invoice.period_end_exclusive.slice(0, 10) || f.effective_through >= invoice.period_end_exclusive);
+  const checks = [
+    { label: `Agreement ${f.agreement_id} unchanged since review`, ok: !!agr && current(agr).sourceVersion === f.agreement_version },
+    { label: `${f.source_record} still verified, same record version`, ok: !!cv && cv.status === "verified" && cv.sourceVersion === f.source_version },
+    { label: `Workspace ${f.scope_label ?? f.scope_value} is the one derived today`, ok: identity.status === "verified" && identity.scope?.value === f.scope_value },
+    { label: "Effective period covers this bill", ok: covers },
+  ];
+  if (checks.every((c) => c.ok)) return { outcome: "reused", fact_id: f.id, origin_case: f.origin_case, reviewer: f.reviewer, checks,
+    message: `Used the ${f.scope_label ?? f.scope_value} workspace confirmed in ${f.origin_case}. Current agreement and activation checked.` };
+  return { outcome: "invalidated", fact_id: f.id, origin_case: f.origin_case, reviewer: f.reviewer, checks,
+    message: `The match reviewed in ${f.origin_case} no longer holds (${checks.filter((c) => !c.ok).map((c) => c.label.toLowerCase()).join("; ")}). Re-derived from current source records.` };
+}
+
+export async function runCase({ raw, invoice, events, extractor, now = new Date().toISOString(), memory }: RunInput): Promise<CaseResult> {
   const store = new ScopedStore(raw, invoice.seller);
   const question = [...events].reverse().find((e) => e.type === "customer_message")?.payload as { body?: string } | undefined;
   const chain = await resolveCommercialChain(store, invoice, now);
@@ -57,6 +87,12 @@ export async function runCase({ raw, invoice, events, extractor, now = new Date(
     identity = scopeKind === "tenant"
       ? await resolveTenant(store, invoice, chain, extraction, events, now)
       : await resolveDispatchSite(store, invoice, chain, extraction);
+  }
+
+  // Remembered match: revalidated before any usage read. A revoked match holds the case before usage is read.
+  const mem = chain.agreement ? checkMemory(identity, invoice, chain.agreement.document_id, memory) : undefined;
+  if (mem?.outcome === "revoked") {
+    identity = { ...identity, status: "hold", scope: undefined, hold_reason: mem.message, required_action: `Provisioning must reconfirm the workspace for ${chain.agreement!.document_id}` };
   }
 
   const base = { currency: invoice.currency, unit_amount_minor: invoice.unit_amount_minor, billed_units: invoice.quantity, original_minor: invoice.line_amount_minor, simulated: invoice.origin !== "stripe_live" };
@@ -89,7 +125,7 @@ export async function runCase({ raw, invoice, events, extractor, now = new Date(
     }
   }
   return {
-    computed_at: now, invoice, question: question?.body, extraction, identity, usage, decision,
+    computed_at: now, invoice, question: question?.body, extraction, identity, usage, memory: mem, decision,
     access_log: store.log, events_applied: events.map((e) => e.event_id),
   };
 }
