@@ -9,7 +9,16 @@ async function post(url: string, body: unknown = {}) {
   if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
   return j;
 }
-const Badge = ({ ok, warn, children }: { ok?: boolean; warn?: boolean; children: React.ReactNode }) => <span className={`badge ${ok ? "b-ok" : warn ? "b-warn" : "b-bad"}`}>{children}</span>;
+const Badge = ({ ok, warn, children }: { ok?: boolean; warn?: boolean; children: React.ReactNode }) => <span className={`pill dot ${ok ? "p-ok" : warn ? "p-warn" : "p-bad"}`}>{children}</span>;
+type StepState = "done" | "current" | "todo";
+function Step({ n, state, title, sub, children }: { n: number; state: StepState; title: string; sub?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <li className={`vstep ${state}`}>
+      <span className="vdot">{state === "done" ? "✓" : n}</span>
+      <section className="card"><div className="card-h"><div><h2>{title}</h2>{sub && <p>{sub}</p>}</div>{state === "done" ? <span className="pill p-ok">Done</span> : state === "current" ? <span className="pill p-info">Next</span> : null}</div><div className="card-b">{children}</div></section>
+    </li>
+  );
+}
 
 export default function SetupClient() {
   const [s, setS] = useState<Any | null>(null);
@@ -53,94 +62,91 @@ export default function SetupClient() {
   const origin = typeof location !== "undefined" ? location.origin : "";
   const cases = (s.cases ?? []) as Any[];
 
+  const cfgOk = !!c.DATABASE_URL && c.DEMO_ADMIN_SECRET === "set" && ["secret_test", "restricted_test"].includes(c.STRIPE_SECRET_KEY) && c.STRIPE_EXPECTED_ACCOUNT_ID === "set";
+  const prepDone = !!s.bound_invoice && (!prep || prep.status === "done");
+  const hooks = (s.webhooks ?? []) as Any[];
+  const order: [string, boolean][] = [["cfg", cfgOk], ["db", migrated], ["data", !!imported], ["acct", !!acct?.ok], ["inv", prepDone], ["hook", c.STRIPE_WEBHOOK_SECRET === "set" && hooks.length > 0], ["roles", false]];
+  const firstOpen = order.find(([, d]) => !d)?.[0];
+  const stateOf = (k: string): StepState => (order.find(([x]) => x === k)![1] ? "done" : k === firstOpen ? "current" : "todo");
+  const Cfg = ({ name, ok, warn, value, hint }: { name: string; ok: boolean; warn?: boolean; value: React.ReactNode; hint?: string }) =>
+    <div title={hint}><code>{name}</code><Badge ok={ok} warn={warn}>{value}</Badge></div>;
+
   return (
     <>
-      {err && <div className="banner b-bad">{err}</div>}
-      {busy && <div className="banner b-warn">Working: {busy}… (you can leave and return; progress is stored server-side)</div>}
+      {err && <div className="callout bad"><span className="ci">!</span><div><b>Something went wrong</b><p className="small">{err}</p></div></div>}
+      {busy && <div className="callout"><span className="ci"><span className="spin" /></span><div><b>Working: {busy}…</b><p className="small">You can leave and come back. Progress is saved on the server.</p></div></div>}
 
-      <div className="panel">
-        <div className="step"><div className="num">1</div><div>
-          <h2>Configuration (read-only)</h2>
-          <table><tbody>
-            <tr><td>DATABASE_URL</td><td><Badge ok={c.DATABASE_URL}>{c.DATABASE_URL ? "set" : "missing"}</Badge></td></tr>
-            <tr><td>DEMO_ADMIN_SECRET</td><td><Badge ok={c.DEMO_ADMIN_SECRET === "set"}>{c.DEMO_ADMIN_SECRET}</Badge></td></tr>
-            <tr><td>STRIPE_SECRET_KEY</td><td><Badge ok={c.STRIPE_SECRET_KEY === "secret_test" || c.STRIPE_SECRET_KEY === "restricted_test"}>{c.STRIPE_SECRET_KEY}</Badge> <span className="muted small">only sk_test_ / rk_test_ are accepted</span></td></tr>
-            <tr><td>STRIPE_EXPECTED_ACCOUNT_ID</td><td><Badge ok={c.STRIPE_EXPECTED_ACCOUNT_ID === "set"}>{c.STRIPE_EXPECTED_ACCOUNT_ID}</Badge></td></tr>
-            <tr><td>STRIPE_WEBHOOK_SECRET</td><td><Badge ok={c.STRIPE_WEBHOOK_SECRET === "set"} warn={c.STRIPE_WEBHOOK_SECRET === "missing"}>{c.STRIPE_WEBHOOK_SECRET}</Badge></td></tr>
-            <tr><td>OPENAI_API_KEY / OPENAI_MODEL</td><td><Badge ok={c.OPENAI_API_KEY} warn={!c.OPENAI_API_KEY}>{c.OPENAI_API_KEY ? "set" : "missing — deterministic fallback"}</Badge> <code>{c.OPENAI_MODEL}</code></td></tr>
-          </tbody></table>
-          <p className="muted small">Values are entered only in Vercel → Project → Settings → Environment Variables (Production), then redeploy.</p>
-        </div></div>
+      <ol className="vsteps">
+        <Step n={1} state={stateOf("cfg")} title="Check configuration" sub="Read-only. Values are entered only in Vercel → Settings → Environment Variables (Production), followed by a redeploy.">
+          <div className="cfg">
+            <Cfg name="DATABASE_URL" ok={!!c.DATABASE_URL} value={c.DATABASE_URL ? "set" : "missing"} />
+            <Cfg name="DEMO_ADMIN_SECRET" ok={c.DEMO_ADMIN_SECRET === "set"} value={c.DEMO_ADMIN_SECRET} />
+            <Cfg name="STRIPE_SECRET_KEY" ok={c.STRIPE_SECRET_KEY === "secret_test" || c.STRIPE_SECRET_KEY === "restricted_test"} value={c.STRIPE_SECRET_KEY} hint="Only sk_test_ / rk_test_ keys are accepted" />
+            <Cfg name="STRIPE_EXPECTED_ACCOUNT_ID" ok={c.STRIPE_EXPECTED_ACCOUNT_ID === "set"} value={c.STRIPE_EXPECTED_ACCOUNT_ID} />
+            <Cfg name="STRIPE_WEBHOOK_SECRET" ok={c.STRIPE_WEBHOOK_SECRET === "set"} warn={c.STRIPE_WEBHOOK_SECRET === "missing"} value={c.STRIPE_WEBHOOK_SECRET} />
+            <Cfg name="OPENAI_API_KEY" ok={!!c.OPENAI_API_KEY} warn={!c.OPENAI_API_KEY} value={c.OPENAI_API_KEY ? `set · ${c.OPENAI_MODEL}` : "missing · fallback"} />
+          </div>
+        </Step>
 
-        <div className="step"><div className="num">2</div><div>
-          <h2>Database</h2>
-          <p>{s.db?.connected ? <Badge ok>connected</Badge> : <Badge>{s.db?.error ?? "not connected"}</Badge>} {migrated ? <Badge ok>schema v{s.db.schema_version}</Badge> : <Badge warn>not migrated</Badge>}</p>
-          <button disabled={!!busy || !s.db?.connected} onClick={() => run("Migrate", () => post("/api/setup/migrate"))}>Migrate database</button>
-        </div></div>
+        <Step n={2} state={stateOf("db")} title="Create the database tables" sub="Creates the Postgres schema. Safe to re-run.">
+          <div className="row">
+            {s.db?.connected ? <Badge ok>connected</Badge> : <Badge>{s.db?.error ?? "not connected"}</Badge>} {migrated ? <Badge ok>schema v{s.db.schema_version}</Badge> : <Badge warn>not migrated</Badge>}
+            <button className={migrated ? "secondary" : ""} disabled={!!busy || !s.db?.connected} onClick={() => run("Migrate", () => post("/api/setup/migrate"))}>{migrated ? "Re-run migration" : "Migrate database"}</button>
+          </div>
+        </Step>
 
-        <div className="step"><div className="num">3</div><div>
-          <h2>Load simulation data</h2>
-          <p className="muted small">Imports the packaged raw source records (CSV/JSONL and the exported product database) into Postgres in resumable batches, then creates the two showcase cases. Re-running is safe.</p>
-          <div className="tablewrap"><table><thead><tr><th>Source</th><th>Rows in Postgres</th></tr></thead><tbody>
-            {(s.sources ?? []).map((x: Any) => <tr key={x.name}><td>{x.label} <span className="muted small">{x.name}</span></td><td>{counts[x.name] ?? 0}</td></tr>)}
-          </tbody></table></div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button disabled={!!busy || !migrated} onClick={importAll}>{imported ? "Re-check import and cases" : "Load simulation data"}</button>
+        <Step n={3} state={stateOf("data")} title="Load the simulation data" sub="Imports the packaged source records (CRM, ERP, contracts, product and dispatch extracts) into Postgres in resumable batches, then creates the two disputes.">
+          <div className="row" style={{ marginBottom: 12 }}>
+            <button className={imported ? "secondary" : ""} disabled={!!busy || !migrated} onClick={importAll}>{imported ? "Re-check import and cases" : "Load simulation data"}</button>
             {imported ? <Badge ok>import complete</Badge> : <Badge warn>pending</Badge>}
             {cases.length ? <Badge ok>{cases.length} cases</Badge> : null}
           </div>
-        </div></div>
+          <details className="disc"><summary>Rows per source <span className="muted small">{(s.sources ?? []).length} sources</span></summary><div className="db"><div className="tablewrap"><table className="rows"><thead><tr><th>Source</th><th className="right">Rows</th></tr></thead><tbody>
+            {(s.sources ?? []).map((x: Any) => <tr key={x.name}><td>{x.label} <span className="muted tiny mono">{x.name}</span></td><td className="right">{(counts[x.name] ?? 0).toLocaleString()}</td></tr>)}
+          </tbody></table></div></div></details>
+        </Step>
 
-        <div className="step"><div className="num">4</div><div>
-          <h2>Verify the assigned Stripe test account (read-only)</h2>
-          {acct && <p>
-            {acct.ok ? <Badge ok>verified</Badge> : <Badge>not verified</Badge>} key <code>{acct.key_kind}</code>
-            {acct.account_id && <> · account <code>{mask(acct.account_id)}</code> {acct.matches ? <Badge ok>matches STRIPE_EXPECTED_ACCOUNT_ID</Badge> : <><Badge>mismatch</Badge> expected <code>{mask(acct.expected_account_id)}</code></>}</>}
-            <br /><span className="muted small">checked {acct.checked_at}</span>
-            {acct.reason && <><br /><span className="err">{acct.reason}</span></>}
-          </p>}
-          <button disabled={!!busy || !migrated} onClick={() => run("Account check", () => post("/api/setup/stripe-check"))}>Verify Stripe account</button>
-          <p className="muted small">Every Stripe write repeats this check server-side and fails closed on any mismatch.</p>
-        </div></div>
+        <Step n={4} state={stateOf("acct")} title="Verify the Stripe test account" sub="Read-only. Every Stripe write repeats this check on the server and stops on any mismatch.">
+          {acct && <div className="row" style={{ marginBottom: 12 }}>
+            {acct.ok ? <Badge ok>verified</Badge> : <Badge>not verified</Badge>} <span className="small">key <code>{acct.key_kind}</code></span>
+            {acct.account_id && <><span className="small">account <code>{mask(acct.account_id)}</code></span>{acct.matches ? <Badge ok>matches expected ID</Badge> : <><Badge>mismatch</Badge><span className="small">expected <code>{mask(acct.expected_account_id)}</code></span></>}</>}
+            <span className="tiny muted">checked {acct.checked_at}</span>
+          </div>}
+          {acct?.reason && <p className="err small">{acct.reason}</p>}
+          <button className={acct?.ok ? "secondary" : ""} disabled={!!busy || !migrated} onClick={() => run("Account check", () => post("/api/setup/stripe-check"))}>Verify Stripe account</button>
+        </Step>
 
-        <div className="step"><div className="num">5</div><div>
-          <h2>Prepare the demo invoice (Stripe sandbox writes)</h2>
-          <p className="muted small">Creates/reuses a sum meter and a $2 metered monthly price, a customer and a send_invoice subscription, reports the scoped billing outbox (6,000 units) as meter events, waits for aggregation, closes the period and finalizes an OPEN unpaid invoice. Explicit and rerunnable; never runs on page load.</p>
-          {s.bound_invoice && <p><Badge ok>bound</Badge> INV-NQ-11 → <a href={`https://dashboard.stripe.com/test/invoices/${s.bound_invoice.stripe_id}`} target="_blank">{s.bound_invoice.stripe_id}</a></p>}
-          {prep && <>
-            <p>Run <code>{prep.run_id}</code> · {prep.strategy} · step <code>{prep.step}</code> · <Badge ok={prep.status === "done"} warn={prep.status === "working" || prep.status === "waiting"}>{prep.status}</Badge></p>
-            <p>{prep.message}</p>
-            {prep.hosted_invoice_url && <p><a href={prep.hosted_invoice_url} target="_blank">Hosted invoice page</a> · {prep.invoice_number}</p>}
-            <details><summary>Run log ({prep.log?.length})</summary><pre>{(prep.log ?? []).map((l: Any) => `${l.at}  ${l.msg}`).join("\n")}</pre></details>
-          </>}
+        <Step n={5} state={stateOf("inv")} title="Prepare the demo invoice" sub="Writes to the Stripe sandbox. Creates a usage meter and a $2 metered price, plus a customer and subscription. Reports the 6,000 outbox units as meter events and waits for Stripe to aggregate them. Then closes the period and finalizes a real OPEN invoice. Never runs on page load.">
+          {s.bound_invoice && prep?.status === "done" && <div className="callout ok"><span className="ci">✓</span><div><b>Invoice ready: {prep.invoice_number ?? s.bound_invoice.stripe_id}</b><p className="small">{prep.message}</p>
+            <div className="row"><a className="btn secondary" href={`https://dashboard.stripe.com/test/invoices/${s.bound_invoice.stripe_id}`} target="_blank">View in Stripe</a>{prep.hosted_invoice_url && <a className="btn secondary" href={prep.hosted_invoice_url} target="_blank">Hosted invoice page</a>}</div></div></div>}
+          {prep && prep.status !== "done" && <div className={`callout ${prep.status === "failed" ? "bad" : ""}`}><span className="ci">{prep.status === "failed" ? "!" : <span className="spin" />}</span><div><b>Run {prep.run_id} · step {prep.step} · {prep.status}</b><p className="small">{prep.message}</p></div></div>}
+          {prep && <details className="disc"><summary>Run log <span className="muted small">{prep.log?.length} entries · {prep.strategy}</span></summary><div className="db"><pre>{(prep.log ?? []).map((l: Any) => `${l.at}  ${l.msg}`).join("\n")}</pre></div></details>}
           <div className="row" style={{ marginTop: 8 }}>
             <select value={strategy} onChange={(e) => setStrategy(e.target.value)} style={{ width: "auto" }}>
               <option value="test_clock">Test clock (default)</option>
               <option value="cycle_reset">Billing-cycle reset (fallback)</option>
             </select>
-            <button disabled={!!busy || !acct?.ok || !imported || (prep && prep.status !== "failed") || !!s.bound_invoice} onClick={() => run("Prepare invoice", async () => { await post("/api/setup/prepare", { action: "start", strategy }); await prepLoop(); })}>Prepare demo invoice</button>
+            {!s.bound_invoice && <button disabled={!!busy || !acct?.ok || !imported || (prep && prep.status !== "failed")} onClick={() => run("Prepare invoice", async () => { await post("/api/setup/prepare", { action: "start", strategy }); await prepLoop(); })}>Prepare demo invoice</button>}
             {prep && (prep.status === "working" || prep.status === "waiting") && <button className="secondary" disabled={!!busy} onClick={() => run("Prepare invoice", prepLoop)}>Resume</button>}
             {prep?.status === "failed" && <button className="secondary" disabled={!!busy} onClick={() => run("Retry", async () => { await post("/api/setup/prepare", { action: "retry" }); await prepLoop(); })}>Retry failed step</button>}
             {(prep || s.bound_invoice) && <button className="secondary" disabled={!!busy || !acct?.ok} onClick={() => { if (confirm("Start a fresh sandbox run? The current invoice binding is replaced (old Stripe objects stay in the sandbox).")) run("Fresh run", async () => { await post("/api/setup/prepare", { action: "start", strategy, force: true }); await prepLoop(); }); }}>Start a fresh run</button>}
           </div>
-        </div></div>
+        </Step>
 
-        <div className="step"><div className="num">6</div><div>
-          <h2>Webhook</h2>
-          <p>Register <code>{origin}/api/stripe/webhook</code> in the assigned Stripe test account for <code>invoice.payment_succeeded</code>, <code>invoice.paid</code> and <code>invoice.payment_failed</code>, then set STRIPE_WEBHOOK_SECRET in Vercel and redeploy.</p>
-          <div className="tablewrap"><table><thead><tr><th>Event</th><th>Type</th><th>Received</th><th>Outcome</th></tr></thead><tbody>
-            {(s.webhooks ?? []).map((w: Any) => <tr key={w.event_id}><td><code>{w.event_id}</code></td><td>{w.type}</td><td>{w.received_at}</td><td className="small">{JSON.stringify(w.outcome)}</td></tr>)}
-            {!(s.webhooks ?? []).length && <tr><td colSpan={4} className="muted">No signed events received yet.</td></tr>}
-          </tbody></table></div>
-        </div></div>
+        <Step n={6} state={stateOf("hook")} title="Receive Stripe webhooks" sub={<>In the same Stripe test account, add the endpoint <code>{origin}/api/stripe/webhook</code> for <code>invoice.paid</code>, <code>invoice.payment_succeeded</code> and <code>invoice.payment_failed</code>. Then set <code>STRIPE_WEBHOOK_SECRET</code> in Vercel and redeploy.</>}>
+          <div className="row" style={{ marginBottom: 10 }}>{c.STRIPE_WEBHOOK_SECRET === "set" ? <Badge ok>signing secret set</Badge> : <Badge warn>signing secret missing</Badge>}<span className="small muted">{hooks.length ? `${hooks.length} signed events received` : "No signed events yet. They arrive when the buyer pays."}</span></div>
+          {!!hooks.length && <div className="tablewrap"><table className="rows"><thead><tr><th>Event</th><th>Type</th><th>Received</th><th>Outcome</th></tr></thead><tbody>
+            {hooks.map((w) => <tr key={w.event_id}><td><code>{w.event_id}</code></td><td>{w.type}</td><td>{w.received_at}</td><td className="small">{JSON.stringify(w.outcome)}</td></tr>)}
+          </tbody></table></div>}
+        </Step>
 
-        <div className="step"><div className="num">7</div><div>
-          <h2>Roles</h2>
-          <p><b>AR analyst:</b> this operator session → <a href="/analyst">/analyst</a>.</p>
-          <p><b>Buyer:</b> open a private buyer link in a separate tab (read/question own bill only):</p>
-          <ul>{cases.map((x) => <li key={x.id}>{x.label}: <a href={`/buyer/${x.buyer_token}`} target="_blank">/buyer/{x.buyer_token?.slice(0, 6)}…</a></li>)}</ul>
-        </div></div>
-      </div>
+        <Step n={7} state={stateOf("roles")} title="Open the two roles" sub="Use two browser tabs: one as the AR analyst (this session) and one as the buyer (a private link that can only read and ask about its own bill).">
+          <div className="stack">
+            <div className="row"><a className="btn" href="/analyst">Open the disputes queue (analyst)</a></div>
+            {cases.filter((x) => !x.parent_case_id).map((x) => <div key={x.id} className="row" style={{ justifyContent: "space-between", padding: "8px 12px", background: "var(--code)", borderRadius: 7 }}><span className="small"><b>{x.label.split(" · ").slice(0, 2).join(" · ")}</b> <span className="muted">{x.invoice_ref}</span></span><a className="btn secondary" href={`/buyer/${x.buyer_token}`} target="_blank">Open buyer view ↗</a></div>)}
+          </div>
+        </Step>
+      </ol>
     </>
   );
 }
