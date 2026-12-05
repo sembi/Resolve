@@ -31,7 +31,11 @@ export async function POST(req: Request) {
   if (event.livemode) return json({ error: "Live events rejected" }, 400);
   const obj = event.data.object as { id?: string; object?: string; invoice?: string; customer?: string };
   const inserted = await q("INSERT INTO webhook_events(event_id,type,livemode,object_id) VALUES($1,$2,$3,$4) ON CONFLICT (event_id) DO NOTHING RETURNING event_id", [event.id, event.type, event.livemode, obj.id ?? null]);
-  if (!inserted.length) return json({ received: true, duplicate: true });
+  if (!inserted.length) {
+    // Count redeliveries so the Stripe activity view can show that a replay changed nothing.
+    await q("UPDATE webhook_events SET outcome = COALESCE(outcome,'{}'::jsonb) || jsonb_build_object('duplicates', COALESCE((outcome->>'duplicates')::int,0)+1) WHERE event_id=$1", [event.id]);
+    return json({ received: true, duplicate: true });
+  }
   let outcome: Record<string, unknown> = { handled: false };
   try {
     if (event.type === "checkout.session.completed" && event.data.object.metadata?.resolve_product === "resolve_enrollment_v1") {

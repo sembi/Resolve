@@ -10,6 +10,8 @@ import LearnStep from "@/components/judge/LearnStep";
 import CompareStep from "@/components/judge/CompareStep";
 import CaseView from "@/components/CaseView";
 import Icon from "@/components/Icon";
+import StripeActivity from "@/components/StripeActivity";
+import { stripeActivity } from "@/lib/stripe/activity";
 import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
 import { CONNECTORS, ensureWorkspace, isStep, linkedNames, workspaceHome, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
 import { turnsFor } from "@/lib/assistant/turn";
@@ -106,7 +108,8 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   } else if (step === "ar") {
     const c = await getCase(pc.id);
     const latest = await latestResult(pc.id);
-    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=collect`, label: "Collections worklist" }}
+    const activity = vendor === "relaydesk" ? <StripeActivity a={await stripeActivity(pc.id)} /> : null;
+    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=collect`, label: "Collections worklist" }} after={activity}
       extra={<>
         <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
         {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (

@@ -28,6 +28,8 @@ Run this on the deployed app.
 6. Approve the credit. Stripe must show one $2,400.00 credit note on the metered line, with the text in the memo, and $9,600.00 remaining. Approve again: there is still one credit note.
    - If Stripe rejects the write, AR shows *Credit failed · $12,000.00 still open* with Stripe's message and a **Retry** button. The buyer sees that $12,000.00 is still open.
 7. Pay exactly $9,600.00 by test card and confirm **Paid** (verified webhook) on the buyer and AR views.
+8. On **Disputes**, scroll to **Stripe activity**. It should read Invoiced $12,000.00 − Credit note $2,400.00 − Paid $9,600.00 = Remaining $0.00. Each step shows its object ID: meter, subscription, test clock, invoice, metered line, credit note, payment and `invoice.paid` event. It also shows the replayed approval and any ignored webhook redelivery. **Stripe-hosted invoice** opens Stripe's public page, which shows the same balance.
+9. Optional failed-payment check: on a second judge's invoice, pay with `4000 0000 0000 0341` (attaches, then declines). Stripe activity shows **Payment failed** and $9,600.00 still remaining.
 
 `e2e/first-run.cjs` covers the steps that need no Stripe keys.
 
