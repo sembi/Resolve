@@ -1,4 +1,11 @@
-# Deploy and verify Stripe Resolve
+# Deploy and verify Resolve
+
+## Standalone collections demo
+
+Apply schema v5 on the protected setup screen once. Existing source imports and judge workspaces are reused. Set `RESOLVE_PUBLIC_URL` to the judge-facing origin and `CRON_SECRET` to a private random value in Vercel. The daily watch runs at 09:00 UTC. The per-workspace demo clock runs immediately without cron. Register `checkout.session.completed` for Resolve pack fulfillment plus `invoice.sent`, `invoice.finalized`, `invoice.updated`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.voided`, `invoice_payment.paid`, `customer_cash_balance_transaction.created` and `credit_note.created/updated/voided` (three separate events) for vendor collection watches. Use the same signature-verified endpoint. Checkout requires card payments enabled and test permissions to create/retrieve Checkout Sessions. Ledger reads use Customer, Customer cash balance, Invoice Payments, Subscription, Price, Meter and Credit Note permissions. Unavailable reads are labelled.
+
+Open the [judge walkthrough](HACKATHON-SCOPE.md). After buying the pack, verify the test Checkout Session and five credits in the same workspace. After a buyer dispute, check four credits; refreshing or asking again must leave four. Seller software purchases and buyer invoice settlement are separate actions inside the assigned test account.
+
 
 Everything happens in the browser. Secrets go only into Vercel and Stripe settings, never into git or chat.
 
@@ -24,7 +31,7 @@ Then go to **Deployments**, open **⋯** on the latest deployment and choose **R
 If **Deployment Protection** (Vercel Authentication) is enabled, either turn it off for Production, or keep it and make sure the stable Production domain (`<project>.vercel.app`) is reachable by Stripe. The webhook must be publicly reachable; signature validation protects it.
 
 ## 3. Register the webhook
-1. Copy the stable Production URL from the Vercel project page, for example `https://stripe-resolve.vercel.app`.
+1. Copy the stable Production URL from the Vercel project page, for example `https://resolve-puce.vercel.app`.
 2. In the assigned Stripe test environment, go to **Developers → Webhooks → Add destination**. Choose **Your account** and select these events:
    - `invoice.payment_succeeded`
    - `invoice.paid`
@@ -37,7 +44,7 @@ If **Deployment Protection** (Vercel Authentication) is enabled, either turn it 
 Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. The top half holds the demo controls (threads, remembered matches, what-if runs). The **Setup** steps are below them. Each step is explicit and safe to re-run, and progress is stored in Postgres.
 
 1. **Configuration.** This is read-only. Every row should be green.
-2. **Migrate database.** Expect **schema v4**. An older database shows *schema vN, this build needs v4*. Choose **Re-run migration**. It keeps all data. (v3 adds judge accounts, workspaces and the sandbox invoice pool. v4 adds learning-experiment runs.)
+2. **Migrate database.** Expect **schema v5**. An older database shows *schema vN, this build needs v5*. Choose **Re-run migration**. It keeps all data. (v3 adds judge accounts, workspaces and the sandbox invoice pool. v4 adds learning-experiment runs. v5 adds collection watches, source snapshots, pack purchases and metered investigations.)
 3. **Load simulation data.** The import runs once per dataset version; loading again reports the version and skips it. Expect `product.billing_outbox` 14,871 and `dispatch.billing_scans` 124. This build adds the small closure-sync extract (`closure.events` 4, `closure.helpdesk_audit` 2, `closure.connectors` 2). On a database imported by an earlier build, the step shows a new packaged version; choose **Import new dataset version** once.
 4. **Verify Stripe account.** This is read-only. It must show **verified** and **matches STRIPE_EXPECTED_ACCOUNT_ID** before any write is enabled.
 5. **Prepare demo invoice.** This step is unchanged from v1: the test clock, 6,000 metered units, and an OPEN $12,000 invoice. When it finishes, the invoice is bound to the North Quay thread. **Start a fresh run** later archives the old thread (its history, credit and payment are kept) and opens a new thread with a new customer link. The `/` page always opens the newest one.
@@ -90,7 +97,7 @@ Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. T
 8. **Tideway Linen** (simulated). Switch vendor at the top left. Ask *Do empty-cart pickups count under our Grand Pier agreement? How much should Harborlight pay for the signed clean-cart deliveries?* The answer gives the reconciliation: *The draft shows $3,000.00. Your agreement covers 108 signed deliveries at $25.00 each, or $2,700.00. The proposed $300.00 reduction is awaiting review.* After approval the status reads **Draft corrected** and the answer says the draft has been corrected to $2,700.00.
 
 ### Deployed verification checklist
-- [ ] `/presenter` configuration all green; schema v4; data imported including closure-sync rows.
+- [ ] `/presenter` configuration all green; schema v5; data imported including closure-sync rows.
 - [ ] Stripe account verified; N pool slots **ready** (or `JUDGE_POOL_TARGET` > 0 and one fresh judge reaches a bound invoice after the progress message).
 - [ ] Two fresh judge accounts reach two **distinct** open sandbox invoices (different `in_…` IDs in each AR step's decision history). Revisiting either AR page creates no extra invoice or credit.
 - [ ] Two judges in two browsers: each sees only their own conversation. Opening the other judge's `/api/cases/<id>/…` returns 403.

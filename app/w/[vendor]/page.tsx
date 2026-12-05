@@ -1,4 +1,6 @@
 import { notFound, redirect } from "next/navigation";
+import Worklist from "@/components/collections/Worklist";
+import { fulfillPack } from "@/lib/collections/billing";
 import TopBar from "@/components/judge/TopBar";
 import Connect, { type ConnectorView } from "@/components/judge/Connect";
 import WhyThisAnswer from "@/components/judge/WhyThisAnswer";
@@ -17,9 +19,9 @@ import { findings } from "@/lib/experiment";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const STEP_LABEL: Record<Step, string> = { connect: "Connect sources", buyer: "Buyer invoice", ar: "Review as AR", learn: "Learning", compare: "Compare models" };
+const STEP_LABEL: Record<Step, string> = { connect: "Context graph", collect: "Collections", buyer: "Buyer invoice", ar: "Review as AR", learn: "Reviewed context", compare: "Compare models" };
 
-export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string }> }) {
+export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string; purchase?: string }> }) {
   const { vendor } = await params;
   if (!isVendor(vendor)) notFound();
   const judge = await currentJudge().catch(() => null);
@@ -42,7 +44,14 @@ export default async function Workspace({ params, searchParams }: { params: Prom
         : undefined;
       return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: connected && c.counts ? await c.counts() : [], examples: connected ? await c.examples() : [] };
     }));
-    body = <Connect vendor={vendor} connectors={views} linked={await linkedNames(vendor)} nextHref={`/buyer/${pc.token}`} />;
+    body = <Connect vendor={vendor} connectors={views} linked={views.every(v => v.connected) ? await linkedNames(vendor,pc.id) : null} nextHref={`/w/${vendor}?step=collect`} />;
+  } else if (step === "collect") {
+    let message: string | undefined;
+    if (sp.purchase) {
+      try { await fulfillPack(sp.purchase, ws.id); message = "Stripe verified the pack purchase. Your credits are available."; }
+      catch { message = "Purchase could not yet be verified. Refresh to check again."; }
+    }
+    body = <Worklist ws={ws} caseId={pc.id} token={pc.token} purchaseMessage={message} />;
   } else if (step === "buyer") {
     const turns = await turnsFor(pc.id);
     const rep = await q<{ turn: string; n: string }>("SELECT detail->>'turn' turn, count(*) n FROM audit_log WHERE case_id=$1 AND action='assistant_replay' GROUP BY 1", [pc.id]);
@@ -61,7 +70,7 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   } else if (step === "ar") {
     const c = await getCase(pc.id);
     const latest = await latestResult(pc.id);
-    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
+    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=collect`, label: "Collections worklist" }}
       extra={<>
         <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
         {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (

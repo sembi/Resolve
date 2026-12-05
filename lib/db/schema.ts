@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -304,4 +304,21 @@ CREATE TABLE IF NOT EXISTS experiment_runs (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS experiment_runs_ws ON experiment_runs (workspace_id, created_at);
+
+CREATE TABLE IF NOT EXISTS collection_events (
+  id bigserial PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id),
+  key text NOT NULL, detail text NOT NULL, UNIQUE(workspace_id,key)
+);
+CREATE TABLE IF NOT EXISTS resolve_pack_orders (
+  id text PRIMARY KEY, workspace_id text NOT NULL REFERENCES workspaces(id),
+  session_id text UNIQUE, fulfilled boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS investigation_usage (
+  case_id text PRIMARY KEY REFERENCES cases(id), workspace_id text NOT NULL REFERENCES workspaces(id),
+  kind text NOT NULL CHECK (kind IN ('demo','prepaid')), revision integer NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS collection_ledgers (
+  case_id text PRIMARY KEY REFERENCES cases(id), snapshot jsonb NOT NULL
+);
 `;

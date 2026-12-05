@@ -50,6 +50,7 @@ export default function Compare({ caseId, turns, comparisons, models, used, allo
   const latest = comparisons[0];
   return (
     <div className="stack">
+      <div className="comparison-score"><b>Recorded buyer-answer evaluation</b><p>{Object.entries(recorded.totals).map(([m,t]) => m+" · "+t.scored+" correct").join("　|　")}</p><span className="small muted">Eight reviewed turns per model, one repeat. Try the same question below to see where the models differ.</span></div>
       <section className="card"><div className="card-h"><div><h2>Compare this answer</h2><p>Freeze one of your buyer turns and answer it again with {models.join(" and ")}. Each model works alone on a read-only copy; nothing is written to the bill, the thread or the findings.</p></div></div>
         <div className="card-b stack">
           {!turns.length ? <p className="small muted">Ask a question on the buyer invoice first.</p> : <>

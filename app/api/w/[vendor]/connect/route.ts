@@ -1,3 +1,4 @@
+import { scan } from "@/lib/collections/demo";
 import { judgeRoute } from "@/lib/http";
 import { isVendor } from "@/lib/judges";
 import { connect, CONNECTORS, ensureWorkspace } from "@/lib/workspaces";
@@ -9,5 +10,7 @@ export const POST = judgeRoute(async (req, j, ctx: Ctx) => {
   const b = (await req.json().catch(() => ({}))) as { key?: string; all?: boolean };
   const { ws } = await ensureWorkspace(j, vendor);
   const keys = b.all ? CONNECTORS[vendor].map((c) => c.key) : [String(b.key ?? "")];
-  return { connections: await connect(ws, keys, `judge:${j.id}`) };
+  const connections = await connect(ws, keys, `judge:${j.id}`);
+  if (vendor === "relaydesk" && connections.stripe && connections.erp && connections.inbox) await scan({...ws, connections});
+  return { connections };
 });

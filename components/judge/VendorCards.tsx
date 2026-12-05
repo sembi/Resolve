@@ -2,7 +2,7 @@
 import { useState } from "react";
 
 const CARDS = [
-  { vendor: "relaydesk", name: "Relaydesk", line: "$2 per AI-resolved support ticket", body: "North Quay questions an issued $12,000 November invoice.", recommended: true },
+  { vendor: "relaydesk", name: "Relaydesk", line: "$2 per AI-resolved support ticket", body: "Review overdue accounts, reconcile a transfer and investigate North Quay’s $12,000 usage bill.", recommended: true },
   { vendor: "tideway", name: "Tideway Linen", line: "$25 per signed clean delivery", body: "A hotel questions an upcoming $3,000 bill before it is issued. Simulated end to end.", recommended: false },
 ];
 

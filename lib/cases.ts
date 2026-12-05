@@ -1,3 +1,4 @@
+import { recordInvestigation } from "./collections/billing";
 import { randomBytes } from "node:crypto";
 import { audit, q, tx } from "./db/pool";
 import { PgStore } from "./db/pgStore";
@@ -163,6 +164,10 @@ export async function recompute(caseId: string, actor: string) {
     if (c.kind === "thread" && result.memory?.fact_id) {
       const o = result.memory.outcome === "revoked" ? "revoked_hold" : result.memory.outcome;
       await cl.query("INSERT INTO fact_uses(fact_id,case_id,revision,outcome,checks) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", [result.memory.fact_id, caseId, rev, o, JSON.stringify(result.memory.checks)]);
+    }
+    if (c.workspace_id && c.kind === "thread" && result.question && result.identity.status === "verified" && result.usage &&
+        ["propose_credit_note", "propose_draft_reduction", "explain_no_change"].includes(result.decision.outcome)) {
+      await recordInvestigation(cl, c.workspace_id, caseId, rev);
     }
     const st = statusFor(result, appliedAny && result.decision.outcome === "explain_no_change");
     if (st && !c.closed_at) await cl.query("UPDATE cases SET status=$2 WHERE id=$1", [caseId, st]);

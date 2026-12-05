@@ -49,9 +49,14 @@ export default function Connect({ vendor, connectors, linked, nextHref }: { vend
       {all && linked && (
         <section className="card linked">
           <div className="card-b stack">
-            <div className="tiny muted">One customer, four names</div>
+            <div className="tiny muted">Customer context graph</div>
             {summary}
-            <div className="row"><a className="btn btn-lg" href={nextHref}>Open buyer invoice →</a></div>
+            <div className="account-graph" aria-label="Source records linked to the signed agreement">
+              {linked.names.map(n => <button key={n.source} className="graph-node" onClick={() => openRecord(n.name,n.source,n.row_key)}><small>{n.system}</small><strong>{n.name}</strong><span>{n.row_key}</span></button>)}
+              <div className="graph-join">Linked by signed agreement <b>{linked.agreement}</b></div>
+              {linked.covers && <button className="graph-node coverage" onClick={() => openRecord(linked.covers!.name,linked.covers!.source,linked.covers!.row_key)}><small>Authorized operational scope</small><strong>{linked.covers.name}</strong><span>{linked.covers.detail}</span></button>}
+            </div>
+            <div className="row"><a className="btn btn-lg" href={nextHref}>Open collections worklist →</a></div>
           </div>
         </section>
       )}

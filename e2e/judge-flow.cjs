@@ -23,7 +23,7 @@ async function signup(browser, n) {
   await p.waitForURL(/\/start|\/w\//);
   await p.goto(BASE + "/w/relaydesk?step=connect");
   await p.getByRole("button", { name: "Connect sample sources" }).click();
-  await p.getByText("One customer, four names").first().waitFor({ timeout: 20000 });
+  await p.getByText("Customer context graph").first().waitFor({ timeout: 20000 });
   return { ctx, p };
 }
 
@@ -45,10 +45,22 @@ async function ask(p, text, matcher) {
   const p = j1.p;
   const summary = await p.locator(".linked").innerText();
   step("connect leads with the one-customer summary", /is .+ in the ERP\./.test(summary) && /Sales calls it/.test(summary) && /signed agreement covers/.test(summary), { summary: summary.slice(0, 220) });
-  const buyerHref = await p.getByRole("link", { name: "Open buyer invoice →" }).getAttribute("href");
-  const p2buyer = await j2.p.getByRole("link", { name: "Open buyer invoice →" }).getAttribute("href");
+  await Promise.all([j1.p,j2.p].map(page => page.getByRole("link", { name: "Open collections worklist →" }).click()));
+  await p.getByText("Let Stripe retry", { exact: true }).waitFor();
+  await p.getByRole("button",{name:"Receive Linden’s promise to pay"}).click();
+  await p.getByText("Honor the promise",{exact:true}).waitFor();
+  await p.getByRole("button",{name:"Advance to Dec 8"}).click();
+  await p.getByText("Reminder drafted",{exact:true}).waitFor();
+  await p.getByRole("button",{name:"Receive sample bank settlement"}).click();
+  await p.getByText("Match the transfer",{exact:true}).first().waitFor();
+  await p.getByRole("button",{name:"Approve sample cash application"}).click();
+  await p.getByText("Stop reminders",{exact:true}).first().waitFor();
+  step("two applications close only in the workspace that approved the sample transfer",
+    await p.getByText("Stop reminders",{exact:true}).count() === 2 && await j2.p.getByText("Stop reminders",{exact:true}).count() === 0);
+  const buyerHref = await p.getByRole("link", { name: "Open buyer conversation" }).getAttribute("href");
+  const p2buyer = await j2.p.getByRole("link", { name: "Open buyer conversation" }).getAttribute("href");
   step("each judge has a distinct buyer thread; the link opens the bill itself", buyerHref !== p2buyer && /^\/buyer\//.test(buyerHref || ""), { j1: buyerHref?.slice(0, 14), j2: p2buyer?.slice(0, 14) });
-  await p.getByRole("link", { name: "Open buyer invoice →" }).click();
+  await p.getByRole("link", { name: "Open buyer conversation" }).click();
   await p.waitForURL(/\/buyer\//);
   const bill = await p.locator("body").innerText();
   step("bill says who you are and labels the line as recorded events", /, the buyer\./.test(bill) && /6,000 recorded ticket events/.test(bill) && (await p.getByRole("link", { name: /Review as Relaydesk AR/ }).count()) === 1);
@@ -129,8 +141,8 @@ async function ask(p, text, matcher) {
   await p.goto(BASE + "/w/tideway?step=connect");
   step("switch to Tideway", /Tideway|Harborlight/.test(await p.locator("body").innerText()));
   await p.getByRole("button", { name: "Connect sample sources" }).click();
-  await p.getByRole("link", { name: "Open buyer invoice →" }).waitFor({ timeout: 20000 });
-  await p.getByRole("link", { name: "Open buyer invoice →" }).click();
+  await p.getByRole("link", { name: "Open collections worklist →" }).click();
+  await p.getByRole("link", { name: "Open buyer conversation" }).click();
   await p.waitForURL(/\/buyer\//);
   const tw = await ask(p, "Do empty-cart pickups count under our Grand Pier agreement? How much should Harborlight pay for the signed clean-cart deliveries?", /\$2,700/);
   step("Tideway compound question: 108 signed deliveries, $2,700, not $3,000 payable", tw.ok && /108/.test(tw.reply) && !/pay \$3,000/i.test(tw.reply), tw);

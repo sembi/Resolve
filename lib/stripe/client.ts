@@ -6,7 +6,7 @@ let client: Stripe | undefined;
 export function stripe(): Stripe {
   const kind = stripeKeyKind();
   if (kind !== "secret_test" && kind !== "restricted_test") throw new Error(`Stripe key rejected: ${kind}. Only sk_test_ / rk_test_ keys are permitted.`);
-  if (!client) client = new Stripe(env.stripeKey(), { maxNetworkRetries: 1, timeout: 25_000, appInfo: { name: "stripe-resolve" } });
+  if (!client) client = new Stripe(env.stripeKey(), { maxNetworkRetries: 1, timeout: 25_000, appInfo: { name: "Resolve" } });
   return client;
 }
 

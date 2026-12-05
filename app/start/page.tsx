@@ -15,7 +15,7 @@ export default async function Start() {
   const sandbox = avail.ok && (ready > 0 || poolTarget() > 0);
   return (
     <div className="start">
-      <h1>Choose a vendor account</h1>
+      <h1>Choose a collections workspace</h1>
       <p className="lead">Each vendor runs Resolve inside its own billing team. You can switch later; both conversations and their progress are kept.</p>
       <VendorCards sandbox={sandbox} />
     </div>
