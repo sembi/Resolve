@@ -13,7 +13,7 @@ import { parseJsonl } from "./sources/csv";
 import { repoRoot } from "./sources/fileLoader";
 import { VENDORS, type Judge, type Vendor } from "./judges";
 
-export const STEPS = ["connect", "collect", "buyer", "ar", "learn", "compare"] as const;
+export const STEPS = ["connect", "collect", "buyer", "ar", "graph", "learn", "compare"] as const;
 export type Step = (typeof STEPS)[number];
 export const isStep = (s: unknown): s is Step => STEPS.includes(s as Step);
 
@@ -21,7 +21,7 @@ export interface Workspace { id: string; judge_id: string; vendor: Vendor; conne
 
 /** Returning AR staff start with the active collection queue. New workspaces connect sources first. */
 export function workspaceHome(ws:Workspace):Step {
-  return ws.connections.stripe && (ws.vendor==="tideway" || (ws.connections.erp && ws.connections.inbox)) ? "collect" : "connect";
+  return Object.keys(ws.connections).length || ws.last_step==="collect" ? "collect" : "connect";
 }
 
 /** Get or create the judge's private workspace for one vendor, with its own copy of that vendor's showcase thread. */
@@ -72,18 +72,29 @@ const inbox = (seller: string, ref: string): Connector => ({
   })),
 });
 
+function messaging(seller:string,ref:string):Connector[]{
+  return (["slack","gmail","outlook"] as const).map(key=>{
+    const label={slack:"Slack",gmail:"Gmail",outlook:"Outlook"}[key];
+    const channel=key==="slack"?"Slack":"Email";
+    const messages=seller==="Relaydesk"?portalRecords.incoming.filter(m=>m.channel===channel):[];
+    const base=inbox(seller,ref);
+    return {...base,key,label,description:key==="slack"?"Match shared-channel questions to the right customer and invoice.":"Read buyer correspondence and payment promises from a sample mailbox.",
+      counts:async()=>[{label:"sample messages",n:messages.length || (key==="slack"?0:fixtureInquiries(seller).length)}],
+      examples:async()=>messages.length?messages.map(m=>({title:m.body,subtitle:label+" · "+m.period,source:label,row_key:m.id,record:m})):key==="slack"?[]:base.examples()};
+  });
+}
 const RELAYDESK: Connector[] = [
-  inbox("Relaydesk", "INV-NQ-11"),
+  ...messaging("Relaydesk", "INV-NQ-11"),
   {key:"portal",label:"Buyer AP portal",system:"Supplier portal",sources:[],description:"Sample supplier-side receipt checks, approval statuses and disputes scoped to a buyer account.",
     counts:async()=>[{label:"receipt lookups",n:portalRecords.checks.length}],
     examples:async()=>portalRecords.checks.map(r=>({title:r.invoice, subtitle:"Successful lookup · no receipt found",source:"Buyer AP portal",row_key:r.id,record:r}))},
   { key: "stripe", label: "Stripe Billing", system: "Billing", sources: ["stripe.baseline"], description: "Invoice events, customers and ERP metadata, subscription prices, meter totals, credits, retry dates, payment allocations and available customer cash. Inspect the bound sandbox invoice from Collections.",
     counts: async () => [{ label: "invoices", n: await count("stripe.baseline", "data->>'meter_name'='ticket_outcome'") }],
     examples: async () => { const r = await one("stripe.baseline", "INV-NQ-11"); return r ? [{ title: `${r.data.display_label} · ${r.row_key}`, subtitle: `${Number(r.data.quantity).toLocaleString()} recorded events × $${(Number(r.data.unit_amount_minor) / 100).toFixed(2)} · ${r.data.status}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
-  { key: "erp", label: "ERP receivables", system: "ERP", sources: ["erp.customer_master", "erp.invoices"], description: "Debtors, bill-to names and posted open items.",
+  { key: "erp", label: "NetSuite", system: "ERP", sources: ["erp.customer_master", "erp.invoices","erp.purchase_orders","erp.cash_receipts"], description: "Debtors, bill-to names and posted open items.",
     counts: async () => [{ label: "debtors", n: await count("erp.customer_master", "data->>'seller'='Relaydesk'") }, { label: "open items", n: await count("erp.invoices") }],
     examples: async () => { const r = await one("erp.customer_master", "AR-1844"); return r ? [{ title: String(r.data.bill_to_name), subtitle: `Debtor ${r.row_key} · agreement ${r.data.signed_agreement}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
-  { key: "crm", label: "Sales CRM", system: "CRM", sources: ["crm.opportunities"], description: "Sales accounts and the executed order form each one closed.",
+  { key: "crm", label: "Salesforce", system: "CRM", sources: ["crm.opportunities"], description: "Sales accounts and the executed order form each one closed.",
     counts: async () => [{ label: "accounts", n: await count("crm.opportunities", "row_key LIKE 'SF-%'") }],
     examples: async () => { const r = await one("crm.opportunities", "SF-4472"); return r ? [{ title: String(r.data.account_label), subtitle: `Sales account ${r.row_key} · linked to ${r.data.executed_order_form}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
   { key: "contract", label: "Signed contracts & provisioning", system: "Contracts", sources: ["contracts.index", "contracts.document", "provisioning.activations"], description: "Executed agreements and the workspaces each entitlement provisions.",
@@ -117,11 +128,11 @@ const RELAYDESK: Connector[] = [
 ];
 
 const TIDEWAY: Connector[] = [
-  inbox("Tideway Linen", "LIN-884"),
+  ...messaging("Tideway Linen", "LIN-884"),
   { key: "stripe", label: "Stripe Billing", system: "Billing", sources: ["stripe.baseline"], description: "Upcoming bills built from billing scans.",
     counts: async () => [{ label: "bills", n: await count("stripe.baseline", "data->>'meter_name'='linen_cart_scan'") }],
     examples: async () => { const r = await one("stripe.baseline", "LIN-884"); return r ? [{ title: `Upcoming bill ${r.row_key}`, subtitle: `${r.data.quantity} billing scans × $${(Number(r.data.unit_amount_minor) / 100).toFixed(2)} · ${r.data.status}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
-  { key: "customer", label: "Customers & purchase orders", system: "ERP / procurement", sources: ["erp.customer_master", "procurement.service_orders"], description: "Hotel operators, their purchase orders and the site each PO covers.",
+  { key: "customer", label: "NetSuite & purchase orders", system: "ERP / procurement", sources: ["erp.customer_master","erp.invoices","erp.purchase_orders", "procurement.service_orders"], description: "Hotel operators, their purchase orders and the site each PO covers.",
     counts: async () => [{ label: "service orders", n: await count("procurement.service_orders") }],
     examples: async () => { const r = await one("procurement.service_orders", "HL-802"); return r ? [{ title: `PO ${r.row_key} · ${r.data.operator}`, subtitle: `Agreement ${r.data.agreement} schedule ${r.data.schedule} · site ${r.data.site_token}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
   { key: "contract", label: "Service agreement", system: "Contracts", sources: ["contracts.index", "contracts.document"], description: "The signed linen service agreement and its schedules.",
@@ -151,14 +162,14 @@ export async function connect(ws: Workspace, keys: string[], actor: string) {
 }
 
 /** The names each system uses for the same customer, derived from the records (no prefabricated identity map). */
-export async function linkedNames(vendor: Vendor, caseId?: string) {
+export async function linkedNames(vendor: Vendor, caseId?: string, ws?:Workspace) {
   if (vendor === "relaydesk") {
     const inv = await one("stripe.baseline", "INV-NQ-11");
     const debtor = String((inv?.data.metadata as Record<string, unknown> | undefined)?.erp_debtor_id ?? "");
     const erp = await one("erp.customer_master", debtor);
     const agreement = String(erp?.data.signed_agreement ?? "");
-    const crm = (await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='crm.opportunities' AND data->>'executed_order_form'=$1", [agreement]))[0];
-    const raw = new PgStore();
+    const crm = ws && !ws.connections.crm ? undefined : (await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='crm.opportunities' AND data->>'executed_order_form'=$1", [agreement]))[0];
+    const raw = ws?await PgStore.forWorkspace(ws.id):new PgStore();
     const invoice = await fixtureInvoice(raw, "INV-NQ-11");
     const store = new ScopedStore(raw,invoice.seller);
     const now = new Date().toISOString();
@@ -206,7 +217,7 @@ export async function sourceRecord(ws: Workspace, source: string, rowKey: string
   if (source.startsWith("product.")) throw new Error("Product records are read only through a verified workspace in the investigation");
   // This drawer exposes only the source keys used by this vendor’s verified
   // overview. The investigation has its own evidence-scoped record readers.
-  const match = await linkedNames(ws.vendor, (await primaryCase(ws.id))?.id);
+  const match = await linkedNames(ws.vendor, (await primaryCase(ws.id))?.id,ws);
   const visible = [...match.names, ...(match.covers ? [match.covers] : [])];
   if (!visible.some(r => r.source === source && r.row_key === rowKey)) throw new Error("Record is outside this workspace’s customer match.");
   return one(source, rowKey);

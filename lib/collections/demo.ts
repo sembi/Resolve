@@ -1,3 +1,4 @@
+import {hasMessaging} from "./connections";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseJsonl } from "../sources/csv";
@@ -205,7 +206,7 @@ export async function scan(
     ws.vendor !== "relaydesk" ||
     !ws.connections.stripe ||
     !ws.connections.erp ||
-    !ws.connections.inbox
+    !hasMessaging(ws.connections)
   )
     throw new Error(
       "Connect billing, ERP and inbox sources to start collection watches.",

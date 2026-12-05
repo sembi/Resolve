@@ -39,7 +39,7 @@ export function templatePlan(p: PlanInput, error?: string): Plan {
   const q = p.question.toLowerCase();
   const reqs: EvidenceRequest[] = [];
   let intent: Intent = "explain_charge";
-  const id = p.question.match(TICKET)?.[1];
+  const id = p.question.toUpperCase().match(TICKET)?.[1];
   const words = q.split(/\s+/).filter(Boolean).length;
   if (id || /\b(that|this|the same) (one|ticket)\b|\bone of (those|these|them|the tickets)\b|\bshow me (a|one|an)\b|\ba ticket\b|\bexample\b|\bwhich ticket/.test(q)) {
     intent = "ticket_detail";
@@ -53,7 +53,7 @@ export function templatePlan(p: PlanInput, error?: string): Plan {
   } else if (/irish|ireland|other (team|entity|workspace|company)|sister/.test(q)) {
     intent = "scope_question";
     reqs.push({ kind: "account_scope" });
-  } else if (words <= 2 && !p.first_turn) {
+  } else if ((words <= 2 && !p.first_turn) || !/bill|invoice|charg|clos|resolv|employee|ticket|deliver|receipt|scan|credit|contract|agreement|amount|duplicate|handoff|unit|balance|owed|owe|paid|payment|linen|reconcil|usage/.test(q)) {
     return { by: "template", intent: "other", clarifying_question: `Do you want me to go through the ${p.invoice_ref} charge again, or look at one specific ticket?`, evidence_requests: [], error };
   } else {
     reqs.push({ kind: "usage_summary" }, { kind: "contract_clause", clause: "§3" });
@@ -120,6 +120,12 @@ export async function planTurn(p: PlanInput): Promise<Plan> {
         default: return { kind: r.kind };
       }
     });
+    // An explicit ticket reference takes precedence over a sample or an earlier ticket.
+    const ticket=p.seller==="Relaydesk"?p.question.toUpperCase().match(TICKET)?.[1]:undefined;
+    if(ticket && !reqs.some(r=>r.kind==="ticket_example" && r.ticket_id===ticket)){
+      for(let i=reqs.length-1;i>=0;i--)if(reqs[i].kind==="ticket_example")reqs.splice(i,1);
+      reqs.unshift({kind:"ticket_example",ticket_id:ticket,selector:null});
+    }
     const plan = { by: "openai" as const, model: res.model ?? model, intent: d.intent, clarifying_question: d.clarifying_question || null, evidence_requests: ensureAmountEvidence(p.question, reqs) };
     // A clarifying question is kept only when nothing was planned; an amount question always gets its reads.
     if (plan.evidence_requests.length && !reqs.length) plan.clarifying_question = null;

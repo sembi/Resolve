@@ -97,7 +97,7 @@ export async function nativeCash(
   }
   if (!row?.invoice_id || !row.customer_id)
     throw new Error("Prepare this workspace’s test invoice first.");
-  const readStarted = new Date().toISOString();
+  const [{started:readStarted}] = await q<{started:string}>("SELECT clock_timestamp()::text AS started");
   let invoice = await st.invoices.retrieve(row.invoice_id);
   if (
     invoice.livemode ||
@@ -195,7 +195,7 @@ export async function nativeCash(
       applied === AMOUNT,
   };
   await q(
-    "UPDATE resolve_cash_demo SET evidence=$2,checked_at=now() WHERE workspace_id=$1 AND (checked_at IS NULL OR checked_at <= $3::timestamptz)",
+    "UPDATE resolve_cash_demo SET evidence=$2,checked_at=$3::timestamptz WHERE workspace_id=$1 AND (checked_at IS NULL OR checked_at <= $3::timestamptz)",
     [ws, JSON.stringify(evidence), readStarted],
   );
 }

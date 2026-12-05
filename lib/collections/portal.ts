@@ -1,3 +1,4 @@
+import {channelConnected,missingEvidence} from "./connections";
 import records from "../../fixtures/collections/portal.json";
 import { q } from "../db/pool";
 import { postBuyerMessage } from "../assistant/turn";
@@ -52,7 +53,7 @@ export async function receiveInquiry(ws: Workspace, sourceId: string) {
   if (
     ws.vendor !== "relaydesk" ||
     !message ||
-    !ws.connections[message.channel === "AP portal" ? "portal" : "inbox"] ||
+    !channelConnected(ws.connections,message.channel) ||
     !ws.connections.erp ||
     !ws.connections.stripe
   )
@@ -73,6 +74,7 @@ export async function receiveInquiry(ws: Workspace, sourceId: string) {
   const detail = linked
     ? `${message.channel} ${message.id} → verified sender ${message.sender} → ERP ${matched.debtor} → ${matched.period} open invoice ${matched.invoice}. Buyer question routed to the invoice investigation.`
     : `${message.channel} ${message.id} held. Sender, invoice reference and billing period could not be matched to this case. No customer usage accessed.`;
+  if (linked && missingEvidence(ws.vendor,ws.connections).length) throw Error("Connect the signed contract and product records to investigate this matched inquiry.");
   if (linked)
     await postBuyerMessage(
       c.id,

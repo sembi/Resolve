@@ -34,7 +34,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ token: string 
       id = `fx-${ev.event_id}`.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
     }
     const r = await postBuyerMessage(c.id, id, body);
-    return json({ ok: true, duplicate: r.duplicate, turn: { id: r.turn.id, status: r.turn.status, by: r.turn.by } });
+    return json({ ok: true, duplicate: r.duplicate, turn: { id: r.turn.id, status: r.turn.status, by: r.turn.by, reply:r.turn.reply } });
   } catch (e) {
     return json({ error: (e as Error).message.slice(0, 200) }, 400);
   }

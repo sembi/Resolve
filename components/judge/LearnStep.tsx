@@ -8,6 +8,6 @@ export default async function LearnStep({ wsId, vendor }: { wsId: string; vendor
   const ws = (await q<{ experiment: Record<string, unknown>; connections: Record<string, string> }>("SELECT experiment, connections FROM workspaces WHERE id=$1", [wsId]))[0];
   const runs = await listRuns(wsId);
   const fs = await findings(wsId);
-  const missing = ["product", "helpdesk", "contract"].filter((k) => !ws?.connections?.[k]);
+  const missing = ["stripe","erp","product", "helpdesk", "contract"].filter((k) => !ws?.connections?.[k]);
   return <Learn vendor={vendor} cases={CASES} runs={JSON.parse(JSON.stringify(runs))} findings={JSON.parse(JSON.stringify(fs))} controls={ws?.experiment ?? {}} missing={missing} />;
 }

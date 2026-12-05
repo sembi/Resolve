@@ -1,6 +1,7 @@
 import { refreshCashEvent } from "@/lib/collections/cash";
 import { refreshBoundLedger } from "@/lib/collections/stripe-sources";
 import { fulfillPack } from "@/lib/collections/billing";
+import { verifyEnrollment } from "@/lib/collections/enrollment";
 import Stripe from "stripe";
 import { env } from "@/lib/env";
 import { json } from "@/lib/http";
@@ -33,7 +34,10 @@ export async function POST(req: Request) {
   if (!inserted.length) return json({ received: true, duplicate: true });
   let outcome: Record<string, unknown> = { handled: false };
   try {
-    if (event.type === "checkout.session.completed" && event.data.object.metadata?.resolve_product === "investigations_v1") {
+    if (event.type === "checkout.session.completed" && event.data.object.metadata?.resolve_product === "resolve_enrollment_v1") {
+      await verifyEnrollment(event.data.object.id);
+      outcome = {handled:true, product:"workspace_enrollment"};
+    } else if (event.type === "checkout.session.completed" && event.data.object.metadata?.resolve_product === "investigations_v1") {
       await fulfillPack(event.data.object.id);
       outcome = { handled: true, product: "investigation_pack" };
     } else if (HANDLED.has(event.type) && obj.object === "invoice") {

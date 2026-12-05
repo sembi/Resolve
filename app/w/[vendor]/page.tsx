@@ -1,3 +1,4 @@
+import {hasConnector} from "@/lib/collections/connections";
 import { notFound, redirect } from "next/navigation";
 import Worklist from "@/components/collections/Worklist";
 import { fulfillPack } from "@/lib/collections/billing";
@@ -19,7 +20,7 @@ import { findings } from "@/lib/experiment";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const STEP_LABEL: Record<Step, string> = { connect: "Context graph", collect: "Collections", buyer: "Buyer invoice", ar: "Review as AR", learn: "Reviewed context", compare: "Compare models" };
+const STEP_LABEL: Record<Step, string> = { connect: "Connections", graph:"Customer graph", collect: "Collections", buyer: "Buyer invoice", ar: "Review as AR", learn: "Reviewed context", compare: "Compare models" };
 
 export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string; purchase?: string }> }) {
   const { vendor } = await params;
@@ -36,16 +37,20 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   const steps = STEPS.filter((s) => vendor === "relaydesk" || (s !== "learn" && s !== "compare"));
 
   let body: React.ReactNode = null;
-  if (step === "connect") {
+  if (step === "connect" || step === "graph") {
     const avail = vendor === "relaydesk" ? await sandboxAvailable().catch(() => ({ ok: false })) : null;
+    const identityReady=(vendor==="relaydesk"?["stripe","erp","contract"]:["stripe","customer","contract","dispatch"]).every(key=>ws.connections[key]);
+    const match=identityReady?await linkedNames(vendor,pc.id,ws):null;
     const views: ConnectorView[] = await Promise.all(CONNECTORS[vendor].map(async (c) => {
-      const connected = !!ws.connections[c.key];
+      const connected = hasConnector(ws.connections,c.key);
+      const scoped=["product","dispatch","scans","receipts"].includes(c.key);
+      const mayPreview=connected && (!scoped || !!match?.covers);
       const note = c.key === "stripe" && vendor === "relaydesk"
         ? (pc.stripe_binding ? "Stripe sandbox: your own test-mode invoice is attached to this conversation." : pc.mode !== "live" ? "Sample data for this run: card payment is unavailable." : avail?.ok ? "Stripe sandbox: your private test invoice is reserved or being prepared; it is attached when you review as AR. The records below are the fixture copy." : "Practice the correction with sample data. Card payment is unavailable for this run.")
         : undefined;
-      return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: connected && c.counts ? await c.counts() : [], examples: connected ? await c.examples() : [] };
+      return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: step==="connect" && mayPreview && c.counts ? await c.counts() : [], examples: step==="connect" && mayPreview ? await c.examples() : [] };
     }));
-    body = <Connect vendor={vendor} connectors={views} linked={views.every(v => v.connected) ? await linkedNames(vendor,pc.id) : null} nextHref={`/w/${vendor}?step=collect`} />;
+    body = <Connect vendor={vendor} connectors={views} graph={step==="graph"} linked={step==="graph"?match:null} nextHref={`/w/${vendor}?step=collect`} />;
   } else if (step === "collect") {
     let message: string | undefined;
     if (sp.purchase) {

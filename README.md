@@ -4,6 +4,8 @@ Collect more invoices with the same AR team. Resolve is an independent collectio
 
 Relaydesk can enable monthly Stripe billing at $1 per completed investigation or buy five prepaid investigations for $5 in test Checkout. The worklist includes buyer AP portal checks and cash matching. North Quay pays its separate invoice to Relaydesk. Judges can inspect the context graph, reuse an Operations-reviewed finding on a new case, and compare model replies against the same evidence.
 
+New judges choose a vendor and purchase or simulate a starter pack before creating a login. Connect any relevant sample tools, then open Collections. From an invoice, type a buyer question or select a ticket drawn from its verified workspace. Compare invoice-only and linked answers, inspect the source graph, and reuse a reviewed finding on a new case.
+
 See [Hackathon scope and judge route](HACKATHON-SCOPE.md) and [Deployment](DEPLOY.md).
 
 ## Architecture
