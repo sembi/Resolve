@@ -12,6 +12,7 @@ import { turnsFor } from "@/lib/assistant/turn";
 import { getCase, latestResult } from "@/lib/cases";
 import { poolSummary } from "@/lib/stripe/pool";
 import { q } from "@/lib/db/pool";
+import { findings } from "@/lib/experiment";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -61,7 +62,16 @@ export default async function Workspace({ params, searchParams }: { params: Prom
     const c = await getCase(pc.id);
     const latest = await latestResult(pc.id);
     body = <CaseView id={pc.id} back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
-      extra={<SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />} />;
+      extra={<>
+        <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
+        {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (
+          <section key={f.id} className="card"><div className="card-b small">
+            <div className="tiny muted">Reviewed context in this workspace (Learn step) · {f.status}</div>
+            <div className="fedge"><span className="fnode">{f.connector} {f.version}</span><span className="farrow">→</span><span className="fnode">final closer comes from the original help-desk audit</span></div>
+            <div className="tiny muted">Reviewer {f.reviewer} · source <span className="mono">closure.connectors:{f.connector}@{f.version}</span> · origin {f.origin} · <a href={`/w/${vendor}?step=learn`}>open</a></div>
+          </div></section>
+        ))}
+      </>} />;
   } else if (step === "learn") {
     body = <LearnStep wsId={ws.id} vendor={vendor} />;
   } else {

@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -288,4 +288,20 @@ CREATE TABLE IF NOT EXISTS comparisons (
   status text NOT NULL DEFAULT 'running',     -- running | done | failed
   created_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- ===== v4: closure-sync learning experiment runs (stored; a refresh never re-runs) =====
+CREATE TABLE IF NOT EXISTS experiment_runs (
+  id bigserial PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id),
+  case_key text NOT NULL CHECK (case_key IN ('A','B')),
+  arm text NOT NULL CHECK (arm IN ('single','off','on')),
+  pair_key text,
+  client_key text NOT NULL UNIQUE,
+  question text NOT NULL,
+  controls jsonb NOT NULL DEFAULT '{}'::jsonb,
+  result jsonb,
+  status text NOT NULL DEFAULT 'running',    -- running | done | failed
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS experiment_runs_ws ON experiment_runs (workspace_id, created_at);
 `;

@@ -83,13 +83,19 @@ const RELAYDESK: Connector[] = [
         ...(a ? [{ title: `${a.row_key} · ${a.data.workspace_label}`, subtitle: `Entitlement ${a.data.entitlement} → workspace ${a.data.tenant_id} (${a.data.environment})`, source: a.source, row_key: a.row_key, record: a.data }] : []),
       ];
     } },
-  { key: "product", label: "Product database", system: "Product DB", sources: ["product.tickets", "product.lifecycle", "product.billing_outbox", "product.agent_runs"], description: "Tickets, their closure history and the billing events emitted for them. Usage is read only for a verified workspace.",
+  { key: "product", label: "Product database", system: "Product DB", sources: ["product.tickets", "product.lifecycle", "product.billing_outbox", "product.agent_runs", "closure.events"], description: "Tickets, their closure history and the billing events emitted for them. Usage is read only for a verified workspace.",
     counts: async () => [{ label: "tickets", n: await count("product.tickets") }, { label: "lifecycle rows", n: await count("product.lifecycle") }, { label: "billing events", n: await count("product.billing_outbox") }],
     examples: async () => {
       const life = await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='product.lifecycle' AND scope_key='wk_7f31' AND data->>'ticket_id'='NQ-04801' ORDER BY data->>'occurred_at'");
       const out = await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='product.billing_outbox' AND scope_key='wk_7f31' AND data->>'ticket_id'='NQ-04801' ORDER BY data->>'occurred_at'");
       return [{ title: "quay-live (wk_7f31) · ticket NQ-04801", subtitle: `${life.length} closure-history rows · ${out.length} billing events`, source: "product.lifecycle + product.billing_outbox", row_key: "NQ-04801",
         record: { lifecycle: life.map((r) => ({ at: r.data.occurred_at, action: r.data.action, actor_kind: r.data.actor_kind })), billing_events: out.map((r) => ({ emission_id: r.data.emission_id, at: r.data.occurred_at, units: r.data.units, producer_version: r.data.producer_version })) } }];
+    } },
+  { key: "helpdesk", label: "Help-desk audit", system: "Help desk", sources: ["closure.helpdesk_audit", "closure.connectors"], description: "The original help-desk audit trail and the connector that mirrors closures into Relaydesk. Used by the Learn step.",
+    counts: async () => [{ label: "audit rows", n: await count("closure.helpdesk_audit") }, { label: "connector versions", n: await count("closure.connectors") }],
+    examples: async () => {
+      const c = await one("closure.connectors", "closure-sync@v1");
+      return c ? [{ title: "closure-sync v1 connector", subtitle: String(c.data.behaviour), source: c.source, row_key: c.row_key, record: c.data }] : [];
     } },
   { key: "github", label: "GitHub", system: "Code", sources: ["engineering.deployments", "engineering.snapshot"], description: "The deployed meter snapshot. Read only when investigating why events were emitted.",
     counts: async () => [{ label: "deployments", n: await count("engineering.deployments") }, { label: "source snapshots", n: await count("engineering.snapshot") }],

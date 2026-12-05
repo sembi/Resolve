@@ -1,0 +1,3 @@
+connector,version,status,released_on,retired_on,behaviour
+closure-sync,v1,current,2026-12-01,,Mirrors help-desk closures into Relaydesk; every mirrored closure is recorded with actor sync_service
+closure-sync,v2,scheduled,2027-01-15,,Planned release; not yet deployed

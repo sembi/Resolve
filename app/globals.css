@@ -462,3 +462,12 @@ button.link:hover { background: none; color: var(--accent-2); }
 .arm h3 { margin-top: 0; }
 .amount-big { font-size: 26px; font-weight: 700; color: var(--ink); }
 @media (max-width: 760px) { .landing { grid-template-columns: 1fr; gap: 24px; padding: 24px 16px; } .landing h1 { font-size: 26px; } .jmain { padding: 16px 12px 48px; } }
+/* Learn step */
+.quote { margin: 6px 0 0; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--hover); border-radius: 6px; font-size: 13.5px; }
+.checks { list-style: none; padding: 0; margin: 0; } .checks .ok { color: var(--ok); } .checks .bad { color: var(--bad, #c0123c); }
+.ops-box { border: 1px dashed var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 8px; }
+.fedge { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.fedge .fnode { padding: 4px 10px; border-radius: 6px; background: var(--accent-bg); color: var(--ink); font-weight: 600; font-size: 13px; }
+.fedge .farrow { color: var(--muted); font-weight: 700; }
+.chk label { display: inline-flex; align-items: center; gap: 6px; } .chk input[type=checkbox] { width: auto; height: auto; margin: 0; box-shadow: none; padding: 0; }
+.fedge { border: 0; padding: 0; margin-left: 0; }
