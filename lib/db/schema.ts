@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS reviewed_facts (
   revoked_by text, revoked_at timestamptz, revoke_reason text,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS reviewed_facts_key ON reviewed_facts (seller, debtor_id, agreement_id, agreement_version, scope_value, COALESCE(effective_from,''));
+-- (v2 unique index reviewed_facts_key was replaced by reviewed_facts_key_v3 below; not re-created so re-running the migration stays safe)
 
 CREATE TABLE IF NOT EXISTS fact_uses (
   fact_id bigint NOT NULL REFERENCES reviewed_facts(id),

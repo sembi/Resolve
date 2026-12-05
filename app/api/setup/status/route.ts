@@ -17,16 +17,22 @@ export const GET = operator(async () => {
     const meta = await q<{ version: number }>("SELECT version FROM schema_meta WHERE id=1").catch(() => []);
     out.db = { connected: true, schema_version: meta[0]?.version ?? null, expected_version: SCHEMA_VERSION };
     out.dataset = { packaged: datasetVersion() };
-    if (meta.length) {
-      out.import = { counts: await importCounts(), cursor: await getState("import_cursor") };
-      out.account_check = await getState("stripe_account_check");
-      out.prepare = await getPrep();
-      out.bound_invoice = await getObject("invoice:INV-NQ-11");
-      out.cases = await listCases();
-      out.webhooks = await q("SELECT event_id, type, received_at, outcome FROM webhook_events ORDER BY received_at DESC LIMIT 10");
-    }
   } catch (e) {
     out.db = { connected: false, error: (e as Error).message };
+    return out;
+  }
+  // Reads that depend on the current schema run only once it is migrated, and a failure here never hides the
+  // database as "not connected" (that would disable the migrate button that fixes it).
+  const current = Number((out.db as { schema_version: number | null }).schema_version ?? 0) >= SCHEMA_VERSION;
+  const safe = async <T,>(key: string, fn: () => Promise<T>) => { try { out[key] = await fn(); } catch (e) { (out.errors as Record<string, string>)[key] = (e as Error).message; } };
+  out.errors = {};
+  if ((out.db as { schema_version: number | null }).schema_version) {
+    await safe("import", async () => ({ counts: await importCounts(), cursor: await getState("import_cursor") }));
+    await safe("account_check", () => getState("stripe_account_check"));
+    await safe("prepare", () => getPrep());
+    await safe("bound_invoice", () => getObject("invoice:INV-NQ-11"));
+    await safe("webhooks", () => q("SELECT event_id, type, received_at, outcome FROM webhook_events ORDER BY received_at DESC LIMIT 10"));
+    if (current) await safe("cases", () => listCases());
   }
   return out;
 });
