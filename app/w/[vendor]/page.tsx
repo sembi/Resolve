@@ -9,7 +9,7 @@ import LearnStep from "@/components/judge/LearnStep";
 import CompareStep from "@/components/judge/CompareStep";
 import CaseView from "@/components/CaseView";
 import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
-import { CONNECTORS, ensureWorkspace, isStep, linkedNames, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
+import { CONNECTORS, ensureWorkspace, isStep, linkedNames, workspaceHome, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
 import { turnsFor } from "@/lib/assistant/turn";
 import { getCase, latestResult } from "@/lib/cases";
 import { sandboxAvailable } from "@/lib/stripe/pool";
@@ -28,7 +28,7 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   if (!judge) redirect("/");
   const { ws } = await ensureWorkspace(judge, vendor);
   const sp = await searchParams;
-  const step: Step = isStep(sp.step) ? sp.step : ws.last_step;
+  const step: Step = isStep(sp.step) ? sp.step : workspaceHome(ws);
   if (step !== ws.last_step) await setStep(ws.id, step);
   const v = VENDORS[vendor];
   const pc = (await primaryCase(ws.id))!;

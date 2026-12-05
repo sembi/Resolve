@@ -167,7 +167,7 @@ export async function turnsFor(caseId: string) {
  * A buyer message. The first question opens the investigation (recompute); follow-ups never recompute, so the
  * approval target stays stable and a question can never create a credit. Repeating a client_msg_id adds nothing.
  */
-export async function postBuyerMessage(caseId: string, clientMsgId: string, body: string, actor = "buyer") {
+export async function postBuyerMessage(caseId: string, clientMsgId: string, body: string, actor = "buyer", source = "buyer_portal") {
   const text = body.trim().slice(0, 2000);
   if (!text) throw new Error("Empty message");
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientMsgId)) throw new Error("Invalid message id");
@@ -179,7 +179,7 @@ export async function postBuyerMessage(caseId: string, clientMsgId: string, body
   }
   const latest = await latestResult(caseId);
   if (!latest?.result.question) {
-    await deliverEvent(caseId, { event_id: `msg-${clientMsgId}`, at: new Date().toISOString(), source: "buyer_portal", type: "customer_message", payload: { body: text, client_msg_id: clientMsgId } }, actor);
+    await deliverEvent(caseId, { event_id: `msg-${clientMsgId}`, at: new Date().toISOString(), source, type: "customer_message", payload: { body: text, client_msg_id: clientMsgId } }, actor);
   } else {
     await q("INSERT INTO messages(case_id,role,body,client_msg_id) VALUES($1,'buyer',$2,$3) ON CONFLICT DO NOTHING", [caseId, text, clientMsgId]);
   }

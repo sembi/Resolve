@@ -2,7 +2,7 @@
 
 Collect more invoices with the same AR team. Resolve is an independent collections agent. It watches invoices, honors buyer promises, investigates charges and follows cash until it is allocated.
 
-Relaydesk buys investigations from Resolve through test Checkout. North Quay pays its separate invoice to Relaydesk. Judges can inspect the context graph, reuse an Operations-reviewed finding on a new case, and compare model replies against the same evidence.
+Relaydesk can enable monthly Stripe billing at $1 per completed investigation or buy five prepaid investigations for $5 in test Checkout. The worklist includes buyer AP portal checks and cash matching. North Quay pays its separate invoice to Relaydesk. Judges can inspect the context graph, reuse an Operations-reviewed finding on a new case, and compare model replies against the same evidence.
 
 See [Hackathon scope and judge route](HACKATHON-SCOPE.md) and [Deployment](DEPLOY.md).
 

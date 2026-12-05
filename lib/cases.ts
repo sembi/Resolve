@@ -1,3 +1,4 @@
+import { reportUsage } from "./collections/meter";
 import { recordInvestigation } from "./collections/billing";
 import { randomBytes } from "node:crypto";
 import { audit, q, tx } from "./db/pool";
@@ -153,7 +154,7 @@ export async function recompute(caseId: string, actor: string) {
   const stored = { ...result, invoice_source_note: note };
   const approvals = await approvalsFor(caseId);
   const appliedAny = approvals.some((a) => a.status === "applied" || a.status === "simulated_applied");
-  return tx(async (cl) => {
+  const completed = await tx(async (cl) => {
     const rev = (await cl.query("UPDATE cases SET revision=revision+1, updated_at=now() WHERE id=$1 RETURNING revision", [caseId])).rows[0].revision as number;
     await cl.query("INSERT INTO case_results(case_id,revision,result) VALUES($1,$2,$3)", [caseId, rev, JSON.stringify(stored)]);
     for (const l of result.identity.links) for (const v of l.versions)
@@ -174,6 +175,9 @@ export async function recompute(caseId: string, actor: string) {
     await cl.query("INSERT INTO audit_log(case_id,actor,action,detail) VALUES($1,$2,'recompute',$3)", [caseId, actor, JSON.stringify({ revision: rev, outcome: result.decision.outcome, corrected_minor: result.decision.corrected_minor })]);
     return { revision: rev, result: stored };
   });
+  // This commit is authoritative. A provider outage leaves a durable event for retry.
+  if (c.workspace_id && c.kind === "thread" && result.question) await reportUsage(c.workspace_id).catch(() => undefined);
+  return completed;
 }
 
 /** Deliver one event into a case. Replaying the same event ID changes nothing. */

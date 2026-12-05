@@ -1,6 +1,6 @@
 import { judgeRoute } from "@/lib/http";
 import { isVendor } from "@/lib/judges";
-import { ensureWorkspace, primaryCase } from "@/lib/workspaces";
+import { ensureWorkspace, workspaceHome, primaryCase } from "@/lib/workspaces";
 import { reserveForCase } from "@/lib/stripe/pool";
 
 export const maxDuration = 60;
@@ -15,5 +15,5 @@ export const POST = judgeRoute(async (_req, j, ctx: Ctx) => {
     const pc = await primaryCase(ws.id);
     if (pc) sandbox = (await reserveForCase(pc.id, `judge:${j.id}`).catch(() => ({ state: "unavailable" as const }))).state;
   }
-  return { workspace: ws.id, step: ws.last_step, sandbox };
+  return { workspace: ws.id, step: workspaceHome(ws), sandbox };
 });

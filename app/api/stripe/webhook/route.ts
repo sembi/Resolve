@@ -1,3 +1,4 @@
+import { refreshCashEvent } from "@/lib/collections/cash";
 import { refreshBoundLedger } from "@/lib/collections/stripe-sources";
 import { fulfillPack } from "@/lib/collections/billing";
 import Stripe from "stripe";
@@ -46,12 +47,13 @@ export async function POST(req: Request) {
     if (event.type === "customer_cash_balance_transaction.created" && typeof obj.customer === "string") {
       const bound = await q<{invoice:string}>(`SELECT DISTINCT stripe_binding->>'invoice_id' invoice FROM cases
         WHERE workspace_id IS NOT NULL AND mode='live' AND archived_at IS NULL AND stripe_binding->>'customer_id'=$1`,[obj.customer]);
+      await refreshCashEvent(undefined,obj.customer);
       for (const row of bound) await refreshBoundLedger(row.invoice);
       outcome.refreshed_customer_invoices = bound.length;
     }
     if (COLLECTION_EVENTS.has(event.type)) {
       const invoice = obj.object === "invoice" ? obj.id : obj.invoice;
-      if (invoice) outcome.refreshed_watches = await refreshBoundLedger(invoice);
+      if (typeof invoice==="string") { outcome.refreshed_watches = await refreshBoundLedger(invoice); await refreshCashEvent(invoice); }
     }
   } catch (e) {
     // Release the dedupe key so Stripe's automatic retry can process this event again.

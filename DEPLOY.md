@@ -2,15 +2,22 @@
 
 ## Standalone collections demo
 
-Apply schema v5 on the protected setup screen once. Existing source imports and judge workspaces are reused. Set `RESOLVE_PUBLIC_URL` to the judge-facing origin and `CRON_SECRET` to a private random value in Vercel. The daily watch runs at 09:00 UTC. The per-workspace demo clock runs immediately without cron. Register `checkout.session.completed` for Resolve pack fulfillment plus `invoice.sent`, `invoice.finalized`, `invoice.updated`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.voided`, `invoice_payment.paid`, `customer_cash_balance_transaction.created` and `credit_note.created/updated/voided` (three separate events) for vendor collection watches. Use the same signature-verified endpoint. Checkout requires card payments enabled and test permissions to create/retrieve Checkout Sessions. Ledger reads use Customer, Customer cash balance, Invoice Payments, Subscription, Price, Meter and Credit Note permissions. Unavailable reads are labelled.
+Apply schema v6 on the protected setup screen once. Existing source imports and judge workspaces are reused. Set `RESOLVE_PUBLIC_URL` to the judge-facing origin and `CRON_SECRET` to a private random value in Vercel. The daily watch runs at 09:00 UTC. The per-workspace demo clock runs immediately without cron. Register `checkout.session.completed` for Resolve pack fulfillment plus `invoice.sent`, `invoice.finalized`, `invoice.updated`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `invoice.voided`, `invoice_payment.paid`, `customer_cash_balance_transaction.created` and `credit_note.created/updated/voided` (three separate events) for vendor collection watches. Use the same signature-verified endpoint. Checkout requires card payments enabled and test permissions to create/retrieve Checkout Sessions. Ledger reads use Customer, Customer cash balance, Invoice Payments, Subscription, Price, Meter and Credit Note permissions. Unavailable reads are labelled.
 
 Open the [judge walkthrough](HACKATHON-SCOPE.md). After buying the pack, verify the test Checkout Session and five credits in the same workspace. After a buyer dispute, check four credits; refreshing or asking again must leave four. Seller software purchases and buyer invoice settlement are separate actions inside the assigned test account.
 
 
 Everything happens in the browser. Secrets go only into Vercel and Stripe settings, never into git or chat.
 
+## Demonstrating the Usage-Based Billing track
+
+1. Migrate to v6 on the assigned test deployment. In a fresh judge workspace connect the sources and open Collections. Enable the monthly $1-per-investigation test plan before submitting a dispute. This provisions a separate Resolve subscriber, sum meter, recurring price and subscription. Earlier free samples stay free.
+2. Deliver the sample Slack dispute. Refresh the Stripe usage and invoice preview in the Resolve plan. Check the acknowledged unit, independent meter summary and matching $1 invoice line. Aggregation is asynchronous. Show pending if either read is still processing. Follow-ups and the Irish-account hold add no usage.
+3. For a card payment, use the approved buyer credit and hosted invoice payment flow, or buy prepaid units in a different workspace. The buyer invoice and Resolve software invoice have different payers.
+4. For optional native bank transfer proof set RESOLVE_US_BANK_TRANSFER_DEMO=true only if the assigned sandbox supports USD US bank transfers and grants test-helper permissions. Prepare the isolated $85 invoice, simulate incoming funding, and refresh until its Invoice Payment and customer cash application agree. Webhooks also refresh the result. Otherwise leave the switch off and use the Fern Coast simulation.
+
 ## 1. Merge and import into Vercel
-1. On GitHub, open the pull request from `claude/dazzling-hopper-h3yqnv` and choose **Merge**.
+1. On GitHub, open the pull request for the buyer AP and usage-billing demo and choose **Merge**.
 2. In Vercel, choose **Add New → Project**, then **Import** the repository. Leave **Root Directory** as the repository root. Vercel detects Next.js. Choose **Deploy**.
    The first deploy succeeds without any credentials; pages tell you what is missing.
 3. Under **Storage**, choose **Create Database → Neon (Postgres)** and connect it to the project for **Production**. This sets `DATABASE_URL`. `POSTGRES_URL` is also accepted as a fallback.
@@ -44,7 +51,7 @@ If **Deployment Protection** (Vercel Authentication) is enabled, either turn it 
 Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. The top half holds the demo controls (threads, remembered matches, what-if runs). The **Setup** steps are below them. Each step is explicit and safe to re-run, and progress is stored in Postgres.
 
 1. **Configuration.** This is read-only. Every row should be green.
-2. **Migrate database.** Expect **schema v5**. An older database shows *schema vN, this build needs v5*. Choose **Re-run migration**. It keeps all data. (v3 adds judge accounts, workspaces and the sandbox invoice pool. v4 adds learning-experiment runs. v5 adds collection watches, source snapshots, pack purchases and metered investigations.)
+2. **Migrate database.** Expect **schema v6**. An older database shows *schema vN, this build needs v6*. Choose **Re-run migration**. It keeps all data. (v3 adds judge accounts, workspaces and the sandbox invoice pool. v4 adds learning-experiment runs. v5 adds collection watches and packs. v6 adds metered subscriptions, usage reporting and bank reconciliation proof.)
 3. **Load simulation data.** The import runs once per dataset version; loading again reports the version and skips it. Expect `product.billing_outbox` 14,871 and `dispatch.billing_scans` 124. This build adds the small closure-sync extract (`closure.events` 4, `closure.helpdesk_audit` 2, `closure.connectors` 2). On a database imported by an earlier build, the step shows a new packaged version; choose **Import new dataset version** once.
 4. **Verify Stripe account.** This is read-only. It must show **verified** and **matches STRIPE_EXPECTED_ACCOUNT_ID** before any write is enabled.
 5. **Prepare demo invoice.** This step is unchanged from v1: the test clock, 6,000 metered units, and an OPEN $12,000 invoice. When it finishes, the invoice is bound to the North Quay thread. **Start a fresh run** later archives the old thread (its history, credit and payment are kept) and opens a new thread with a new customer link. The `/` page always opens the newest one.
@@ -97,7 +104,7 @@ Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. T
 8. **Tideway Linen** (simulated). Switch vendor at the top left. Ask *Do empty-cart pickups count under our Grand Pier agreement? How much should Harborlight pay for the signed clean-cart deliveries?* The answer gives the reconciliation: *The draft shows $3,000.00. Your agreement covers 108 signed deliveries at $25.00 each, or $2,700.00. The proposed $300.00 reduction is awaiting review.* After approval the status reads **Draft corrected** and the answer says the draft has been corrected to $2,700.00.
 
 ### Deployed verification checklist
-- [ ] `/presenter` configuration all green; schema v5; data imported including closure-sync rows.
+- [ ] `/presenter` configuration all green; schema v6; data imported including closure-sync rows.
 - [ ] Stripe account verified; N pool slots **ready** (or `JUDGE_POOL_TARGET` > 0 and one fresh judge reaches a bound invoice after the progress message).
 - [ ] Two fresh judge accounts reach two **distinct** open sandbox invoices (different `in_…` IDs in each AR step's decision history). Revisiting either AR page creates no extra invoice or credit.
 - [ ] Two judges in two browsers: each sees only their own conversation. Opening the other judge's `/api/cases/<id>/…` returns 403.

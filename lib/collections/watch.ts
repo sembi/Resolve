@@ -9,6 +9,8 @@ export type Facts = {
   retry?: string;
   promised?: string;
   disputed?: boolean;
+  portalStatus?:
+    "rejected" | "received" | "approved" | "payment_initiated" | "paid";
   paymentReported?: boolean;
   unapplied?: number;
   paidFromStripe?: boolean;
@@ -54,6 +56,25 @@ export function decide(f: Facts, today: string): Decision {
       title: "Match the transfer",
       why: "Money arrived. The invoice still has an open balance.",
     };
+  if (f.portalStatus) {
+    const titles = {
+      rejected: "Resolve the portal rejection",
+      received: "Watch for AP approval",
+      approved: "Check the payment schedule",
+      payment_initiated: "Watch for settlement",
+      paid: "Trace the portal payment",
+    } as const;
+    return {
+      action: f.portalStatus === "rejected" ? "review" : "wait",
+      title: titles[f.portalStatus],
+      why:
+        f.portalStatus === "rejected"
+          ? "AP rejected the submission. Inspect its reason before resending."
+          : "AP reports " +
+            f.portalStatus.replace("_", " ") +
+            ". Check the payment ledger before closing or contacting the buyer.",
+    };
+  }
   if (f.paymentReported)
     return {
       action: "wait",

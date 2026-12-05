@@ -1,0 +1,23 @@
+{
+  "portal": {"key":"harbor-ap/v1","account":"HP-accounts-payable","vendor":"Relaydesk","debtor":"AR-HP-11","display":"Harbor purchasing"},
+  "invoices":[
+    {"id":"HP-110","debtor":"AR-HP-11","name":"Harbor Press","balance":71000,"due":"2026-12-04"},
+    {"id":"HP-111","debtor":"AR-HP-11","name":"Harbor Press","balance":38000,"due":"2026-12-04"}
+  ],
+  "checks":[
+    {"id":"lookup-401","invoice":"HP-110","account":"HP-accounts-payable","scope":"harbor-ap/v1","result":"no_receipt","querySucceeded":true},
+    {"id":"lookup-435","invoice":"HP-111","account":"HP-accounts-payable","scope":"harbor-ap/v1","result":"no_receipt","querySucceeded":true}
+  ],
+  "channelDirectory":[
+    {"channel":"Slack","sender":"C-NQUK-BILLING","seller":"Relaydesk","debtor":"AR-1844"},
+    {"channel":"Email","sender":"nq-uk-ap-verified","seller":"Relaydesk","debtor":"AR-1844"},
+    {"channel":"AP portal","sender":"supplier-NQUK-17","seller":"Relaydesk","debtor":"AR-1844"},
+    {"channel":"Slack","sender":"C-NQIE-BILLING","seller":"Relaydesk","debtor":"AR-1851"}
+  ],
+  "incoming":[
+    {"id":"slack-189","channel":"Slack","sender":"C-NQUK-BILLING","period":"2026-11","body":"Our team closed some of the tickets on November's bill. Why are those counted as your agent's work?"},
+    {"id":"mail-213","channel":"Email","sender":"nq-uk-ap-verified","period":"2026-11","invoice":"INV-NQ-11","body":"For INV-NQ-11, can you show me one ticket our employee closed?"},
+    {"id":"portal-291","channel":"AP portal","sender":"supplier-NQUK-17","period":"2026-11","invoice":"INV-NQ-11","body":"We disputed INV-NQ-11 in our AP portal. What does our agreement say about tickets handed over to our staff?"},
+    {"id":"slack-195","channel":"Slack","sender":"C-NQIE-BILLING","period":"2026-11","invoice":"INV-NQ-11","body":"Can we discuss this November billing reference?"}
+  ]
+}
