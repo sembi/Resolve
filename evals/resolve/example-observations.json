@@ -1,0 +1,83 @@
+{
+  "environment": "fixture",
+  "note": "Hand-authored positive control for the grader only. Not an observed Resolve journey.",
+  "case_id": "fixture-case",
+  "invoice_id": "fixture-invoice",
+  "events": [
+    {
+      "kind": "buyer_question",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-1",
+      "invoice_state": "open",
+      "amount_due_cents": 1200000
+    },
+    {
+      "kind": "scope_verified",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-2",
+      "workspace": "wk_7f31",
+      "activation": "ACT-801",
+      "other_tenant_usage_reads": 0
+    },
+    {
+      "kind": "eligibility_checked",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-3",
+      "billed_events": 6000,
+      "extra_events": 300,
+      "employee_closed": 900,
+      "eligible_tickets": 4800,
+      "rate_cents": 200
+    },
+    {
+      "kind": "credit_proposed",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-4",
+      "proposed_credit_cents": 240000,
+      "amount_due_cents": 1200000,
+      "posted_credit_cents": 0
+    },
+    {
+      "kind": "approval",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-5",
+      "approved_credit_cents": 240000,
+      "actor_role": "authorized_AR_reviewer"
+    },
+    {
+      "kind": "credit_posted",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-6",
+      "credit_cents": 240000,
+      "amount_due_cents": 960000,
+      "distinct_credit_count": 1,
+      "stripe_object_id": "fixture-credit-one"
+    },
+    {
+      "kind": "payment_verified",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-7",
+      "paid_cents": 960000,
+      "remaining_cents": 0,
+      "currency": "usd",
+      "payment_status": "succeeded",
+      "stripe_object_id": "fixture-payment-one"
+    },
+    {
+      "kind": "case_closed",
+      "case_id": "fixture-case",
+      "invoice_id": "fixture-invoice",
+      "evidence_ref": "fixture-observer-8",
+      "case_state": "resolved",
+      "customer_outcome": "paid_corrected_balance",
+      "payment_ref": "fixture-payment-one"
+    }
+  ]
+}

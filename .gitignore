@@ -12,3 +12,6 @@ next-env.d.ts
 *.pem
 npm-debug.log*
 .DS_Store
+
+# local model-eval runs (replies, API logs)
+eval-output/
