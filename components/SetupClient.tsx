@@ -38,6 +38,7 @@ export default function SetupClient() {
     setBusy(label); setErr("");
     try { await fn(); } catch (e) { setErr(`${label}: ${(e as Error).message}`); }
     await load(); setBusy("");
+    window.dispatchEvent(new Event("resolve:setup-changed"));
   };
   const importAll = (force = false) => run("Import", async () => {
     for (let i = 0; i < 40 && !stop.current; i++) { const r = await post("/api/setup/import", { force }); await load(); if (r.done) break; }

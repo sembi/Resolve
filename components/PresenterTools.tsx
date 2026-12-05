@@ -21,9 +21,16 @@ export default function PresenterTools() {
     try {
       const [t, f] = await Promise.all([call("/api/presenter/threads", undefined, "GET"), call("/api/presenter/facts", undefined, "GET")]);
       setData(t); setFacts(f.facts);
-    } catch (e) { setMsg({ t: (e as Error).message, bad: true }); }
+      setMsg((m) => (m?.bad && m.t.startsWith("Presenter tools:") ? null : m));
+    } catch (e) { setMsg({ t: `Presenter tools: ${(e as Error).message}`, bad: true }); }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    // Setup steps below (migrate, import, seed) can make these reads possible; reload after each one.
+    const again = () => load();
+    window.addEventListener("resolve:setup-changed", again);
+    return () => window.removeEventListener("resolve:setup-changed", again);
+  }, [load]);
   const run = async (label: string, fn: () => Promise<Any>, done?: (j: Any) => string) => {
     setBusy(label); setMsg(null);
     try { const j = await fn(); setMsg({ t: done ? done(j) : `${label}: done` }); } catch (e) { setMsg({ t: `${label}: ${(e as Error).message}`, bad: true }); }
