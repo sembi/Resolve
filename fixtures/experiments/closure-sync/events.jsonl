@@ -1,0 +1,4 @@
+{"event_id":"CS-NQ-09101-B1","tenant_id":"wk_7f31","ticket_id":"NQ-09101","kind":"billing_emission","occurred_at":"2026-12-03T09:14:05Z","actor":"sync_service","connector":"closure-sync","connector_version":"v1","units":1,"unit_amount_minor":200}
+{"event_id":"CS-NQ-09101-C1","tenant_id":"wk_7f31","ticket_id":"NQ-09101","kind":"closed","occurred_at":"2026-12-03T09:14:02Z","actor":"sync_service","connector":"closure-sync","connector_version":"v1","units":0,"unit_amount_minor":0}
+{"event_id":"CS-NQ-09102-B1","tenant_id":"wk_7f31","ticket_id":"NQ-09102","kind":"billing_emission","occurred_at":"2026-12-04T15:41:12Z","actor":"sync_service","connector":"closure-sync","connector_version":"v1","units":1,"unit_amount_minor":200}
+{"event_id":"CS-NQ-09102-C1","tenant_id":"wk_7f31","ticket_id":"NQ-09102","kind":"closed","occurred_at":"2026-12-04T15:41:09Z","actor":"sync_service","connector":"closure-sync","connector_version":"v1","units":0,"unit_amount_minor":0}

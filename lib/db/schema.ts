@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -229,4 +229,79 @@ CREATE TABLE IF NOT EXISTS fact_uses (
   at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (fact_id, case_id, revision)
 );
+
+-- ===== v3: judge accounts, private vendor workspaces, sandbox invoice pool, learning findings, model comparisons =====
+CREATE TABLE IF NOT EXISTS judges (
+  id text PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  pw_hash text NOT NULL,
+  last_vendor text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS judge_sessions (
+  token_sha256 text PRIMARY KEY,
+  judge_id text NOT NULL REFERENCES judges(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS workspaces (
+  id text PRIMARY KEY,
+  judge_id text NOT NULL REFERENCES judges(id) ON DELETE CASCADE,
+  vendor text NOT NULL CHECK (vendor IN ('relaydesk','tideway')),
+  connections jsonb NOT NULL DEFAULT '{}'::jsonb,
+  last_step text NOT NULL DEFAULT 'connect',
+  experiment jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (judge_id, vendor)
+);
+ALTER TABLE cases ADD COLUMN IF NOT EXISTS workspace_id text REFERENCES workspaces(id);
+CREATE INDEX IF NOT EXISTS cases_workspace ON cases (workspace_id);
+
+ALTER TABLE reviewed_facts ADD COLUMN IF NOT EXISTS workspace_id text REFERENCES workspaces(id);
+ALTER TABLE reviewed_facts ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'customer_match';
+ALTER TABLE reviewed_facts ADD COLUMN IF NOT EXISTS detail jsonb;
+DROP INDEX IF EXISTS reviewed_facts_key;
+CREATE UNIQUE INDEX IF NOT EXISTS reviewed_facts_key_v3 ON reviewed_facts (COALESCE(workspace_id,''), kind, seller, debtor_id, agreement_id, agreement_version, scope_value, COALESCE(effective_from,''));
+
+-- One prepared, verified open sandbox invoice per slot; a judge's Relaydesk thread claims one atomically.
+CREATE TABLE IF NOT EXISTS sandbox_pool (
+  slot text PRIMARY KEY,
+  status text NOT NULL DEFAULT 'preparing',   -- preparing | ready | claimed | failed
+  invoice_id text UNIQUE,
+  binding jsonb,
+  claimed_case text REFERENCES cases(id),
+  claimed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- Frozen, read-only model comparisons (never re-run on refresh).
+CREATE TABLE IF NOT EXISTS comparisons (
+  id bigserial PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id),
+  case_id text NOT NULL REFERENCES cases(id),
+  buyer_message_id bigint NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('answer','agent')),
+  client_key text NOT NULL UNIQUE,
+  frozen jsonb NOT NULL,
+  arms jsonb,
+  status text NOT NULL DEFAULT 'running',     -- running | done | failed
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- ===== v4: closure-sync learning experiment runs (stored; a refresh never re-runs) =====
+CREATE TABLE IF NOT EXISTS experiment_runs (
+  id bigserial PRIMARY KEY,
+  workspace_id text NOT NULL REFERENCES workspaces(id),
+  case_key text NOT NULL CHECK (case_key IN ('A','B')),
+  arm text NOT NULL CHECK (arm IN ('single','off','on')),
+  pair_key text,
+  client_key text NOT NULL UNIQUE,
+  question text NOT NULL,
+  controls jsonb NOT NULL DEFAULT '{}'::jsonb,
+  result jsonb,
+  status text NOT NULL DEFAULT 'running',    -- running | done | failed
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS experiment_runs_ws ON experiment_runs (workspace_id, created_at);
 `;

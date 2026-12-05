@@ -26,7 +26,10 @@ export type SourceName =
   | "dispatch.site_directory"
   | "dispatch.route_manifests"
   | "dispatch.billing_scans"
-  | "dispatch.signed_receipts";
+  | "dispatch.signed_receipts"
+  | "closure.events"
+  | "closure.helpdesk_audit"
+  | "closure.connectors";
 
 export interface SourceDef {
   name: SourceName;
@@ -61,6 +64,9 @@ export const SOURCES: SourceDef[] = [
   { name: "dispatch.site_directory", file: "fixtures/dispatch/site_directory.csv", format: "csv", key: s("dispatch_site"), label: "Dispatch site directory" },
   { name: "dispatch.route_manifests", file: "fixtures/dispatch/route_manifests.csv", format: "csv", key: s("delivery_ref"), scopeField: "dispatch_site", label: "Dispatch route manifests" },
   { name: "dispatch.billing_scans", file: "fixtures/dispatch/billing_scans.csv", format: "csv", key: s("scan_id"), scopeField: "dispatch_site", label: "Dispatch billing scans" },
+  { name: "closure.events", file: "fixtures/experiments/closure-sync/events.jsonl", format: "jsonl", key: s("event_id"), scopeField: "tenant_id", label: "Product DB · mirrored closure events (closure-sync)" },
+  { name: "closure.helpdesk_audit", file: "fixtures/experiments/closure-sync/helpdesk_audit.csv", format: "csv", key: s("audit_id"), scopeField: "tenant_id", label: "Help-desk audit log" },
+  { name: "closure.connectors", file: "fixtures/experiments/closure-sync/connectors.csv", format: "csv", key: (r) => `${r.connector}@${r.version}`, label: "Connector registry" },
   { name: "dispatch.signed_receipts", file: "fixtures/dispatch/signed_receipts.csv", format: "csv", key: s("receipt_id"), scopeField: "dispatch_site", label: "Signed delivery receipts" },
 ];
 
@@ -76,7 +82,7 @@ export const SELLER_ADAPTERS: Record<string, { sources: SourceName[]; operationa
     sources: [
       "stripe.baseline", "erp.customer_master", "erp.invoices", "crm.opportunities", "contracts.index", "contracts.document",
       "provisioning.activations", "product.tickets", "product.lifecycle", "product.billing_outbox", "product.agent_runs",
-      "engineering.deployments", "engineering.snapshot",
+      "engineering.deployments", "engineering.snapshot", "closure.events", "closure.helpdesk_audit", "closure.connectors",
     ],
   },
   "Tideway Linen": {

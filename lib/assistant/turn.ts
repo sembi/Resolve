@@ -6,7 +6,8 @@ import { PgStore } from "../db/pgStore";
 import { approvalsFor, caseEvents, deliverEvent, getCase, latestResult, messagesFor, paymentsFor } from "../cases";
 import { baseFacts, executeEvidence, type EvidenceContext } from "./evidence";
 import { checkReply } from "./guard";
-import { planTurn } from "./planner";
+import { planTurn, PLANNER_SYSTEM } from "./planner";
+import { createHash } from "node:crypto";
 import type { EvidenceResult, Fact, Plan, TurnRecord, TurnStatus } from "./types";
 
 export const ASSISTANT_LABEL = (seller: string) => `${seller} Billing Assistant · powered by Resolve`;
@@ -17,8 +18,14 @@ const composeJson = { type: "object", additionalProperties: false, required: ["r
 
 function composeSystem(seller: string) {
   return `You are the ${seller} billing assistant replying to a buyer in a chat about their invoice. Write a short, plain-English answer (2-6 sentences, or a short list when giving counts).
-Use ONLY the facts provided; restate numbers and amounts exactly as written. When explaining a charge, give every count and its dollar amount from the facts (billed events, extra events, tickets closed by the buyer's employees, billable tickets) and the credit status, as a short list. Quote a clause only if it is in the facts. Cite the fact IDs you used.
+Use ONLY the facts provided; restate numbers and amounts exactly as written. When explaining a charge, give every count and its dollar amount from the facts (billed events, extra events, tickets closed by the buyer's employees, billable tickets) and the credit status, as a short list. Quote a clause only if it is in the facts. List the fact IDs you used in cited_fact_ids only; never write fact IDs or labels in the reply text.
+When the buyer asks what they owe or what to pay, state the amount currently due, and if the facts give a balance that depends on a pending step, also give it together with its condition. If the buyer mentions an amount that does not match the facts, say plainly that it does not match the records; never repeat it as true.
 If a credit is only proposed, say it is waiting for approval by the billing team; never promise it. Never mention internal systems, workspace IDs, source code, other customers or employees' names. Do not invent anything.`;
+}
+
+/** Fingerprint of the planner and composer instructions, frozen with each comparison. */
+export function promptFingerprint(seller: string) {
+  return "sha256:" + createHash("sha256").update(PLANNER_SYSTEM).update("\n---\n").update(composeSystem(seller)).digest("hex").slice(0, 16);
 }
 
 /** Deterministic composer: restates the facts in order. Used when the model is unavailable or fails checks. */
@@ -29,8 +36,7 @@ export function templateCompose(plan: Plan, facts: Fact[], inv: string): string 
   return body.join("\n");
 }
 
-async function composeReply(seller: string, question: string, history: { role: string; body: string }[], facts: Fact[]) {
-  const model = env.openaiModel();
+export async function composeReply(seller: string, question: string, history: { role: string; body: string }[], facts: Fact[], model = env.openaiModel()) {
   const res = await openai().chat.completions.create({
     model,
     messages: [
@@ -43,7 +49,7 @@ async function composeReply(seller: string, question: string, history: { role: s
   return { ...d, model: res.model ?? model };
 }
 
-async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }) {
+export async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }) {
   const approvals = await approvalsFor(caseId);
   const applied = approvals.filter((a) => a.status === "applied" || a.status === "simulated_applied");
   const credit = applied.reduce((a, x) => a + Number(x.amount_minor), 0);
@@ -160,7 +166,11 @@ export async function postBuyerMessage(caseId: string, clientMsgId: string, body
   if (!text) throw new Error("Empty message");
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientMsgId)) throw new Error("Invalid message id");
   const dup = (await q<{ id: number }>("SELECT id FROM messages WHERE case_id=$1 AND client_msg_id=$2", [caseId, clientMsgId]))[0];
-  if (dup) return { duplicate: true, turn: (await turnFor(dup.id)) ?? (await runTurn(caseId, dup.id)) };
+  if (dup) {
+    const t = (await turnFor(dup.id)) ?? (await runTurn(caseId, dup.id));
+    await audit(caseId, actor, "assistant_replay", { turn: t.id, client_msg_id: clientMsgId });
+    return { duplicate: true, turn: t };
+  }
   const latest = await latestResult(caseId);
   if (!latest?.result.question) {
     await deliverEvent(caseId, { event_id: `msg-${clientMsgId}`, at: new Date().toISOString(), source: "buyer_portal", type: "customer_message", payload: { body: text, client_msg_id: clientMsgId } }, actor);

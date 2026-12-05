@@ -13,7 +13,7 @@ import { usd } from "./engine/text";
 
 export interface CaseRow {
   id: string; invoice_ref: string; seller: string; mode: "live" | "simulation"; label: string; status: string; revision: number;
-  kind: "thread" | "whatif"; thread_role: string | null; archived_at: string | null; memory_mode: string | null; stripe_binding: Binding | null;
+  workspace_id: string | null; kind: "thread" | "whatif"; thread_role: string | null; archived_at: string | null; memory_mode: string | null; stripe_binding: Binding | null;
   parent_case_id: string | null; buyer_seen_at: string | null; buyer_seen_state: string | null; closed_at: string | null; created_at: string; updated_at: string;
 }
 
@@ -35,9 +35,20 @@ export async function seedCases() {
   return listCases();
 }
 
-/** The current primary Relaydesk thread on the live sandbox invoice (newest unarchived). */
-export async function currentLiveThread(): Promise<string | undefined> {
-  const r = await q<{ id: string }>("SELECT id FROM cases WHERE seller='Relaydesk' AND mode='live' AND kind='thread' AND thread_role='primary' AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1");
+/** A judge workspace's own copy of a vendor's showcase thread (generated IDs; never the operator's fixed IDs). */
+export async function seedWorkspaceCase(workspaceId: string, d: { ref: string; seller: string; mode: "live" | "simulation"; label: string }) {
+  const existing = (await q<{ id: string }>("SELECT id FROM cases WHERE workspace_id=$1 AND kind='thread' AND thread_role='primary' AND archived_at IS NULL ORDER BY created_at LIMIT 1", [workspaceId]))[0];
+  if (existing) return existing.id;
+  const id = `case-${workspaceId.slice(3, 11)}-${randomBytes(3).toString("hex")}`;
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role,workspace_id) VALUES($1,$2,$3,$4,$5,'awaiting_question','thread','primary',$6)", [id, d.ref, d.seller, d.mode, d.label, workspaceId]);
+  await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), id]);
+  await audit(id, "system", "seed_workspace_case", { workspace_id: workspaceId });
+  return id;
+}
+
+/** The current primary Relaydesk thread on the live sandbox invoice (newest unarchived) in one workspace (null = operator showcase). */
+export async function currentLiveThread(workspaceId: string | null = null): Promise<string | undefined> {
+  const r = await q<{ id: string }>("SELECT id FROM cases WHERE seller='Relaydesk' AND mode='live' AND kind='thread' AND thread_role='primary' AND archived_at IS NULL AND workspace_id IS NOT DISTINCT FROM $1 ORDER BY created_at DESC LIMIT 1", [workspaceId]);
   return r[0]?.id;
 }
 
@@ -54,7 +65,7 @@ export async function bindLiveThread(b: Binding, actor: string) {
       await audit(cur, actor, "bind_invoice", { invoice_id: b.invoice_id, run_id: b.run_id });
       return { case_id: cur, created: false };
     }
-    await q("UPDATE cases SET archived_at=now(), updated_at=now() WHERE kind='thread' AND seller='Relaydesk' AND mode='live' AND archived_at IS NULL AND stripe_binding->>'invoice_id' <> $1", [b.invoice_id]);
+    await q("UPDATE cases SET archived_at=now(), updated_at=now() WHERE kind='thread' AND seller='Relaydesk' AND mode='live' AND archived_at IS NULL AND workspace_id IS NULL AND stripe_binding->>'invoice_id' <> $1", [b.invoice_id]);
     await audit(cur, actor, "archive_thread", { replaced_by_invoice: b.invoice_id });
   }
   const id = `case-nq-${randomBytes(3).toString("hex")}`;
@@ -70,16 +81,16 @@ export async function createSecondThread(parentId: string, actor: string) {
   const p = await getCase(parentId);
   if (!p || p.kind !== "thread") throw new Error("Unknown thread");
   const id = `case-nq-b-${randomBytes(3).toString("hex")}`;
-  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role,stripe_binding) VALUES($1,$2,$3,$4,$5,'awaiting_question','thread','secondary',$6)",
-    [id, p.invoice_ref, p.seller, p.mode, `${p.seller} · follow-up thread on ${p.invoice_ref}`, p.stripe_binding ? JSON.stringify(p.stripe_binding) : null]);
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,kind,thread_role,stripe_binding,workspace_id) VALUES($1,$2,$3,$4,$5,'awaiting_question','thread','secondary',$6,$7)",
+    [id, p.invoice_ref, p.seller, p.mode, `${p.seller} · follow-up thread on ${p.invoice_ref}`, p.stripe_binding ? JSON.stringify(p.stripe_binding) : null, p.workspace_id]);
   const token = randomBytes(18).toString("base64url");
   await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [token, id]);
   await audit(id, actor, "create_thread", { parent: parentId });
   return { id, token };
 }
 
-export async function listCases() {
-  return q<CaseRow & { buyer_token: string }>("SELECT c.*, (SELECT token FROM buyer_links b WHERE b.case_id=c.id LIMIT 1) buyer_token FROM cases c ORDER BY c.created_at, c.id");
+export async function listCases(workspaceId: string | null = null) {
+  return q<CaseRow & { buyer_token: string }>("SELECT c.*, (SELECT token FROM buyer_links b WHERE b.case_id=c.id LIMIT 1) buyer_token FROM cases c WHERE c.workspace_id IS NOT DISTINCT FROM $1 ORDER BY c.created_at, c.id", [workspaceId]);
 }
 export async function getCase(id: string) {
   return (await q<CaseRow>("SELECT * FROM cases WHERE id=$1", [id]))[0];
@@ -135,7 +146,7 @@ export async function recompute(caseId: string, actor: string) {
   }
   const events = await caseEvents(caseId);
   // What-if runs choose how memory applies (use | ignore | revoked) and never write memory use.
-  let memory = await memoryFor(inv.seller, inv.erp_debtor_id);
+  let memory = await memoryFor(c.workspace_id, inv.seller, inv.erp_debtor_id);
   if (c.kind === "whatif") memory = c.memory_mode === "ignore" ? [] : c.memory_mode === "revoked" ? memory.map((f) => ({ ...f, status: "revoked" as const, revoke_reason: f.revoke_reason ?? "what-if: memory revoked" })) : memory;
   const result = await runCase({ raw, invoice: inv, events, extractor: openaiExtract, memory });
   const stored = { ...result, invoice_source_note: note };
@@ -183,8 +194,8 @@ export async function createSimulationRun(parentId: string, actor: string, memor
   const p = await getCase(parentId);
   if (!p) throw new Error("Unknown case");
   const id = `case-sim-${randomBytes(3).toString("hex")}`;
-  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,parent_case_id,kind,memory_mode) VALUES($1,$2,$3,'simulation',$4,'awaiting_question',$5,'whatif',$6)",
-    [id, p.invoice_ref, p.seller, `What-if run of ${p.invoice_ref} (isolated, no Stripe writes, memory: ${memoryMode})`, parentId, memoryMode]);
+  await q("INSERT INTO cases(id,invoice_ref,seller,mode,label,status,parent_case_id,kind,memory_mode,workspace_id) VALUES($1,$2,$3,'simulation',$4,'awaiting_question',$5,'whatif',$6,$7)",
+    [id, p.invoice_ref, p.seller, `What-if run of ${p.invoice_ref} (isolated, no Stripe writes, memory: ${memoryMode})`, parentId, memoryMode, p.workspace_id]);
   await q("INSERT INTO buyer_links(token,case_id) VALUES($1,$2)", [randomBytes(18).toString("base64url"), id]);
   for (const e of await caseEvents(parentId)) if (e.type === "customer_message")
     await q("INSERT INTO case_events(case_id,event_id,type,source,at,payload,delivered_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING", [id, e.event_id, e.type, e.source, e.at, JSON.stringify(e.payload), `copied from ${parentId}`]);
@@ -233,7 +244,8 @@ export async function approve(caseId: string, revision: number, actor: string) {
     const detail = { simulated: true, note: d.outcome === "propose_draft_reduction" ? `SIMULATED: draft ${r.invoice.invoice_ref} corrected from ${usd(d.original_minor)} to ${usd(d.corrected_minor!)}; finalization and payment are separate steps.` : `SIMULATED: credit of ${usd(amount)} recorded; no Stripe write.`, corrected_minor: d.corrected_minor };
     await q("UPDATE approvals SET status='simulated_applied', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify(detail)]);
     await q("UPDATE cases SET status='adjusted', updated_at=now() WHERE id=$1", [caseId]);
-    await postSystem(caseId, `simcredit:${key}`, `Credit posted (simulated) · ${usd(amount)} · balance now ${usd(r.invoice.amount_remaining_minor - amount)}`, { kind: "credit", simulated: true, amount, amount_remaining: r.invoice.amount_remaining_minor - amount });
+    if (d.outcome === "propose_draft_reduction") await postSystem(caseId, `simcredit:${key}`, `Upcoming bill reduced (simulated) · ${usd(amount)} · ${r.invoice.invoice_ref} set to ${usd(d.corrected_minor!)}, not yet issued`, { kind: "reduction", simulated: true, amount, corrected_minor: d.corrected_minor });
+    else await postSystem(caseId, `simcredit:${key}`, `Credit posted (simulated) · ${usd(amount)} · balance now ${usd(r.invoice.amount_remaining_minor - amount)}`, { kind: "credit", simulated: true, amount, amount_remaining: r.invoice.amount_remaining_minor - amount });
     return { replay: false, status: "simulated_applied", credit_note_id: null, detail };
   }
 
@@ -300,13 +312,13 @@ export async function postSystem(caseId: string, key: string, body: string, meta
   await q("INSERT INTO messages(case_id,role,body,client_msg_id,visibility,meta) VALUES($1,'system',$2,$3,'buyer',$4) ON CONFLICT DO NOTHING", [caseId, body, key, JSON.stringify(meta)]);
 }
 
-export async function metrics() {
+export async function metrics(workspaceId: string | null = null) {
   const [m] = await q<{ cases: string; closed: string; touches: string; handoffs: string; holds: string }>(`SELECT
-    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL) cases,
-    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND (closed_at IS NOT NULL OR status IN ('adjusted','credit_issued','resolved'))) closed,
-    (SELECT count(*) FROM audit_log WHERE actor <> 'system' AND action IN ('approve','send_reply','deliver_event','recompute','confirm')) touches,
-    (SELECT count(DISTINCT a.case_id) FROM audit_log a JOIN cases c ON c.id=a.case_id WHERE c.kind='thread' AND a.action='recompute' AND a.detail->>'outcome' IN ('identity_hold','evidence_hold')) handoffs,
-    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND status IN ('identity_hold','evidence_hold')) holds`);
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND workspace_id IS NOT DISTINCT FROM $1) cases,
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND workspace_id IS NOT DISTINCT FROM $1 AND (closed_at IS NOT NULL OR status IN ('adjusted','credit_issued','resolved'))) closed,
+    (SELECT count(*) FROM audit_log a JOIN cases c ON c.id=a.case_id WHERE c.workspace_id IS NOT DISTINCT FROM $1 AND a.actor <> 'system' AND a.action IN ('approve','send_reply','deliver_event','recompute','confirm')) touches,
+    (SELECT count(DISTINCT a.case_id) FROM audit_log a JOIN cases c ON c.id=a.case_id WHERE c.kind='thread' AND c.workspace_id IS NOT DISTINCT FROM $1 AND a.action='recompute' AND a.detail->>'outcome' IN ('identity_hold','evidence_hold')) handoffs,
+    (SELECT count(*) FROM cases WHERE kind='thread' AND archived_at IS NULL AND workspace_id IS NOT DISTINCT FROM $1 AND status IN ('identity_hold','evidence_hold')) holds`, [workspaceId]);
   return m;
 }
 

@@ -1,21 +1,27 @@
 import { redirect } from "next/navigation";
-import { currentLiveThread } from "@/lib/cases";
-import { q } from "@/lib/db/pool";
+import AuthForm from "@/components/judge/AuthForm";
+import Icon from "@/components/Icon";
+import { currentJudge } from "@/lib/judges";
 
 export const dynamic = "force-dynamic";
-/** The product opens on the prepared North Quay invoice, as the buyer sees it. */
-export default async function Page() {
-  let token: string | undefined;
-  let problem = "";
-  try {
-    const id = await currentLiveThread();
-    if (id) token = (await q<{ token: string }>("SELECT token FROM buyer_links WHERE case_id=$1 LIMIT 1", [id]))[0]?.token;
-    if (!token) problem = "The demo data has not been loaded yet.";
-  } catch {
-    problem = "The database is not set up yet.";
-  }
-  if (token) redirect(`/buyer/${token}`);
+
+/** One shared link for judges: create a private demo workspace or sign back in. */
+export default async function Landing() {
+  const j = await currentJudge().catch(() => null);
+  if (j) redirect(j.last_vendor ? `/w/${j.last_vendor}` : "/start");
   return (
-    <div className="portal"><div className="status-line"><span className="pill p-warn dot">Not ready</span> {problem} <a href="/presenter">Open presenter tools</a></div></div>
+    <div className="landing">
+      <div className="landing-copy">
+        <div className="brand big"><span className="brand-mark"><Icon name="shield" size={18} /></span><span>Resolve<small>for Stripe Billing</small></span></div>
+        <h1>Let your billing agent investigate the dispute. Your AR team approves the correction.</h1>
+        <p className="lead">You play both sides of one conversation. A buyer questions a usage bill; the vendor&rsquo;s billing assistant answers from the signed contract and the recorded usage; you approve the correction as AR and watch Stripe respond.</p>
+        <ul className="ticks small">
+          <li>Simulated source connections with sample records</li>
+          <li>A real Stripe sandbox invoice, credit note and test payment where available</li>
+          <li>Answers grounded in records you can open</li>
+        </ul>
+      </div>
+      <AuthForm needsCode={!!(process.env.JUDGE_SIGNUP_CODE ?? "").trim()} />
+    </div>
   );
 }

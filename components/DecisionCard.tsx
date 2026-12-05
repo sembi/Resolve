@@ -99,7 +99,9 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
 
         {(applied.length > 0 || payments.length > 0) && <ul className="dc-events">
           {applied.map((a) => <li key={a.revision} className="ok"><b>{a.status === "simulated_applied" ? `${noun === "credit" ? "Credit" : "Reduction"} recorded (simulated)` : "Credit note posted"}</b> · {usd(Number(a.amount_minor))}{a.credit_note_id && <> · <span className="mono">{lastDetail?.credit_note_number ?? a.credit_note_id}</span></>}<div className="tiny muted">approved by {a.approved_by} · {when(a.approved_at)}</div></li>)}
-          {applied.length > 0 && <li><b>Balance</b> · {usd(paid ? 0 : lastDetail?.amount_remaining ?? r.invoice.amount_remaining_minor - (d.simulated ? credit : 0))} due</li>}
+          {applied.length > 0 && (noun === "reduction"
+            ? <li><b>Upcoming bill</b> · {usd(d.corrected_minor ?? r.invoice.total_minor - credit)} when issued (simulated)</li>
+            : <li><b>Balance</b> · {usd(paid ? 0 : lastDetail?.amount_remaining ?? r.invoice.amount_remaining_minor - (d.simulated ? credit : 0))} due</li>)}
           {failed.map((p, i) => <li key={`f${i}`} className="bad"><b>Payment failed</b> · amount still open<div className="tiny muted">{when(p.created_at)} · via {p.via === "webhook" ? "signed webhook" : "re-check"}</div></li>)}
           {paid && <li className="ok"><b>Payment confirmed</b> · {usd(Number(paid.amount_minor ?? 0))}<div className="tiny muted">verified with Stripe · {when(paid.created_at)}{paid.payment_ref ? <> · <span className="mono">{paid.payment_ref}</span></> : null}</div></li>}
         </ul>}

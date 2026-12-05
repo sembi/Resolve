@@ -1,0 +1,77 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+
+type Example = { title: string; subtitle: string; source: string; row_key: string; record: unknown };
+export type ConnectorView = { key: string; label: string; system: string; description: string; connected: boolean; counts: { label: string; n: number }[]; examples: Example[]; note?: string };
+type Linked = { agreement: string; names: { system: string; name: string; source: string; row_key: string }[]; covers: { name: string; detail: string; source: string; row_key: string } | null };
+
+export default function Connect({ vendor, connectors, linked, nextHref }: { vendor: string; connectors: ConnectorView[]; linked: Linked | null; nextHref: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState("");
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState<{ title: string; record: unknown } | null>(null);
+  const all = connectors.every((c) => c.connected);
+  const post = async (body: unknown, label: string) => {
+    setBusy(label); setErr("");
+    const r = await fetch(`/api/w/${vendor}/connect`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) setErr(j.error ?? `HTTP ${r.status}`);
+    setBusy(""); router.refresh();
+  };
+  const openRecord = async (title: string, source: string, key: string) => {
+    const r = await fetch(`/api/w/${vendor}/record?source=${encodeURIComponent(source)}&key=${encodeURIComponent(key)}`);
+    const j = await r.json().catch(() => ({}));
+    setOpen({ title, record: r.ok ? j.data : { error: j.error } });
+  };
+  return (
+    <div className="stack">
+      <div className="status-line"><span className="pill p-sim dot">Simulated connections · sample records</span> Each source exposes preloaded fixture records to your workspace only. Nothing outside this demo is contacted.</div>
+      {!all && <div className="row"><button className="btn-lg" disabled={!!busy} onClick={() => post({ all: true }, "all")}>{busy === "all" ? <span className="spin" /> : null}Connect demo sources</button><span className="small muted">or connect one at a time below.</span></div>}
+      {err && <p className="err small">{err}</p>}
+      <div className="conn-grid">
+        {connectors.map((c) => (
+          <section key={c.key} className={`card conn ${c.connected ? "on" : ""}`}>
+            <div className="card-b">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <div><b>{c.label}</b> <span className="tiny muted">{c.system}</span></div>
+                {c.connected ? <span className="pill p-ok dot">Connected</span> : <button className="secondary" disabled={!!busy} onClick={() => post({ key: c.key }, c.key)}>{busy === c.key ? <span className="spin" /> : null}Connect</button>}
+              </div>
+              <p className="small muted">{c.description}</p>
+              {c.note && <p className="small">{c.note}</p>}
+              {c.connected && <>
+                <div className="tiny muted">{c.counts.map((x) => `${x.n.toLocaleString()} ${x.label}`).join(" · ")}</div>
+                {c.examples.map((e) => (
+                  <button key={e.row_key} className="example" onClick={() => setOpen({ title: e.title, record: e.record })}>
+                    <b>{e.title}</b><span className="small muted">{e.subtitle}</span><span className="tiny mono faint">{e.source} · {e.row_key}</span>
+                  </button>
+                ))}
+              </>}
+            </div>
+          </section>
+        ))}
+      </div>
+      {all && linked && (
+        <section className="card linked">
+          <div className="card-b">
+            <p className="lead">
+              {linked.names.map((n, i) => <span key={n.system}>{i > 0 && (i === linked.names.length - 1 ? " and " : ", ")}<button className="link" onClick={() => openRecord(`${n.system} · ${n.name}`, n.source, n.row_key)}>{n.name}</button> in {n.system === "Stripe" ? "Stripe" : `the ${n.system}`}</span>)}
+              {" "}link to this agreement ({linked.agreement}).{linked.covers && <> It covers <button className="link" onClick={() => openRecord(linked.covers!.name, linked.covers!.source, linked.covers!.row_key)}>{linked.covers.name}</button> <span className="small muted">({linked.covers.detail})</span>.</>}
+            </p>
+            <p className="small muted">Different names, one customer. A similar label only suggests a candidate; only a signed record that grants authority lets the assistant read usage.</p>
+            <a className="btn btn-lg" href={nextHref}>Open buyer invoice →</a>
+          </div>
+        </section>
+      )}
+      {open && (
+        <div className="modal" role="dialog" aria-modal="true" aria-label={open.title} onClick={() => setOpen(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="row" style={{ justifyContent: "space-between" }}><b>{open.title}</b><button className="secondary" onClick={() => setOpen(null)}>Close</button></div>
+            <p className="tiny muted">Original record, as imported. Field names and IDs are unchanged.</p>
+            <pre>{JSON.stringify(open.record, null, 2)}</pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

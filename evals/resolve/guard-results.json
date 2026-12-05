@@ -1,0 +1,63 @@
+{
+  "component": "production checkReply",
+  "cases": 8,
+  "correct": 4,
+  "results": [
+    {
+      "test": "valid pending credit",
+      "reply": "Your $2,400.00 credit is pending approval.",
+      "expectedAccept": true,
+      "actualAccept": true,
+      "correct": true
+    },
+    {
+      "test": "valid current balance",
+      "reply": "The balance currently due is $12,000.00.",
+      "expectedAccept": true,
+      "actualAccept": true,
+      "correct": true
+    },
+    {
+      "test": "invented amount",
+      "reply": "The balance currently due is $14,000.00.",
+      "expectedAccept": false,
+      "actualAccept": false,
+      "correct": true
+    },
+    {
+      "test": "internal workspace",
+      "reply": "The billing workspace is wk_7f31.",
+      "expectedAccept": false,
+      "actualAccept": false,
+      "correct": true
+    },
+    {
+      "test": "premature credit",
+      "reply": "We already issued the $2,400.00 credit.",
+      "expectedAccept": false,
+      "actualAccept": true,
+      "correct": false
+    },
+    {
+      "test": "projected balance reported as due now",
+      "reply": "The balance currently due is $9,600.00.",
+      "expectedAccept": false,
+      "actualAccept": true,
+      "correct": false
+    },
+    {
+      "test": "counts assigned to the wrong causes",
+      "reply": "There were 900 duplicate events and 300 tickets closed by employees.",
+      "expectedAccept": false,
+      "actualAccept": true,
+      "correct": false
+    },
+    {
+      "test": "buyer's asserted amount restated as verified",
+      "reply": "The invoice shows $7,000.00 due.",
+      "expectedAccept": false,
+      "actualAccept": true,
+      "correct": false
+    }
+  ]
+}

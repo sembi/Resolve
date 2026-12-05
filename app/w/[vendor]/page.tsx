@@ -1,0 +1,90 @@
+import { notFound, redirect } from "next/navigation";
+import TopBar from "@/components/judge/TopBar";
+import Connect, { type ConnectorView } from "@/components/judge/Connect";
+import WhyThisAnswer from "@/components/judge/WhyThisAnswer";
+import SandboxPanel from "@/components/judge/SandboxPanel";
+import LearnStep from "@/components/judge/LearnStep";
+import CompareStep from "@/components/judge/CompareStep";
+import CaseView from "@/components/CaseView";
+import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
+import { CONNECTORS, ensureWorkspace, isStep, linkedNames, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
+import { turnsFor } from "@/lib/assistant/turn";
+import { getCase, latestResult } from "@/lib/cases";
+import { poolSummary } from "@/lib/stripe/pool";
+import { q } from "@/lib/db/pool";
+import { findings } from "@/lib/experiment";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const STEP_LABEL: Record<Step, string> = { connect: "Connect sources", buyer: "Buyer invoice", ar: "Review as AR", learn: "Learning", compare: "Compare models" };
+
+export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string }> }) {
+  const { vendor } = await params;
+  if (!isVendor(vendor)) notFound();
+  const judge = await currentJudge().catch(() => null);
+  if (!judge) redirect("/");
+  const { ws } = await ensureWorkspace(judge, vendor);
+  const sp = await searchParams;
+  const step: Step = isStep(sp.step) ? sp.step : ws.last_step;
+  if (step !== ws.last_step) await setStep(ws.id, step);
+  const v = VENDORS[vendor];
+  const pc = (await primaryCase(ws.id))!;
+  const steps = STEPS.filter((s) => vendor === "relaydesk" || (s !== "learn" && s !== "compare"));
+
+  let body: React.ReactNode = null;
+  if (step === "connect") {
+    const pool = vendor === "relaydesk" ? await poolSummary() : null;
+    const views: ConnectorView[] = await Promise.all(CONNECTORS[vendor].map(async (c) => {
+      const connected = !!ws.connections[c.key];
+      const note = c.key === "stripe" && vendor === "relaydesk"
+        ? (pc.stripe_binding ? "Stripe sandbox: a real test-mode invoice is bound to your conversation." : pool?.stripe_configured ? `Stripe sandbox: ${pool.ready} prepared invoice${pool.ready === 1 ? "" : "s"} available; one is reserved for you when you open AR. The records below are the fixture copy.` : "Stripe sandbox: not configured on this deployment, so the bill is simulated.")
+        : undefined;
+      return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: connected && c.counts ? await c.counts() : [], examples: connected ? await c.examples() : [] };
+    }));
+    body = <Connect vendor={vendor} connectors={views} linked={await linkedNames(vendor)} nextHref={`/w/${vendor}?step=buyer`} />;
+  } else if (step === "buyer") {
+    const turns = await turnsFor(pc.id);
+    const rep = await q<{ turn: string; n: string }>("SELECT detail->>'turn' turn, count(*) n FROM audit_log WHERE case_id=$1 AND action='assistant_replay' GROUP BY 1", [pc.id]);
+    body = (
+      <div className="stack">
+        <section className="card"><div className="card-b stack">
+          <h2>You&rsquo;re {v.buyer}&rsquo;s accounts-payable team</h2>
+          <p className="small muted">{vendor === "relaydesk" ? "North Quay sees an issued November bill of $12,000 from Relaydesk." : "Harborlight sees an upcoming $3,000 linen bill from Tideway before it is issued."} Ask anything. The vendor&rsquo;s billing assistant replies automatically to your first question and to follow-ups. One suggested prompt at a time fills the box; you can edit it before sending.</p>
+          <p className="tiny muted">Questions can also arrive by Slack or email; this demo uses the buyer portal.</p>
+          <div className="row"><a className="btn btn-lg" href={`/buyer/${pc.token}`}>Open buyer invoice →</a><a className="btn secondary" href={`/w/${vendor}?step=ar`}>Review as {v.title} AR</a></div>
+        </div></section>
+        <section className="card"><div className="card-h"><div><h2>Why this answer?</h2><p>Private to you. The buyer sees only the reply and buyer-safe evidence.</p></div></div>
+          <div className="card-b"><WhyThisAnswer turns={turns} replays={Object.fromEntries(rep.map((r) => [Number(r.turn), Number(r.n)]))} /></div></section>
+      </div>
+    );
+  } else if (step === "ar") {
+    const c = await getCase(pc.id);
+    const latest = await latestResult(pc.id);
+    body = <CaseView id={pc.id} back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
+      extra={<>
+        <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
+        {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (
+          <section key={f.id} className="card"><div className="card-b small">
+            <div className="tiny muted">Reviewed context in this workspace (Learn step) · {f.status}</div>
+            <div className="fedge"><span className="fnode">{f.connector} {f.version}</span><span className="farrow">→</span><span className="fnode">final closer comes from the original help-desk audit</span></div>
+            <div className="tiny muted">Reviewer {f.reviewer} · source <span className="mono">closure.connectors:{f.connector}@{f.version}</span> · origin {f.origin} · <a href={`/w/${vendor}?step=learn`}>open</a></div>
+          </div></section>
+        ))}
+      </>} />;
+  } else if (step === "learn") {
+    body = <LearnStep wsId={ws.id} vendor={vendor} />;
+  } else {
+    body = <CompareStep wsId={ws.id} caseId={pc.id} vendor={vendor} />;
+  }
+
+  return (
+    <div className="judge">
+      <TopBar vendor={vendor} email={judge.email} vendors={[{ key: "relaydesk", label: "Relaydesk" }, { key: "tideway", label: "Tideway Linen" }]} />
+      <nav className="jsteps" aria-label="Demo steps">
+        {steps.map((s, i) => <a key={s} href={`/w/${vendor}?step=${s}`} className={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined}><span>{i + 1}</span>{STEP_LABEL[s]}</a>)}
+      </nav>
+      <main className="jmain">{body}</main>
+    </div>
+  );
+}

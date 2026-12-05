@@ -37,14 +37,14 @@ If **Deployment Protection** (Vercel Authentication) is enabled, either turn it 
 Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. The top half holds the demo controls (threads, remembered matches, what-if runs). The **Setup** steps are below them. Each step is explicit and safe to re-run, and progress is stored in Postgres.
 
 1. **Configuration.** This is read-only. Every row should be green.
-2. **Migrate database.** Expect **schema v2**. An existing v1 database shows *schema v1, this build needs v2*. Choose **Re-run migration**. It keeps all data and binds your existing sandbox invoice to the North Quay thread.
-3. **Load simulation data.** The import runs once per dataset version; loading again reports the version and skips it. Expect `product.billing_outbox` 14,871 and `dispatch.billing_scans` 124.
+2. **Migrate database.** Expect **schema v4**. An older database shows *schema vN, this build needs v4*. Choose **Re-run migration**. It keeps all data. (v3 adds judge accounts, workspaces and the sandbox invoice pool. v4 adds learning-experiment runs.)
+3. **Load simulation data.** The import runs once per dataset version; loading again reports the version and skips it. Expect `product.billing_outbox` 14,871 and `dispatch.billing_scans` 124. This build adds the small closure-sync extract (`closure.events` 4, `closure.helpdesk_audit` 2, `closure.connectors` 2). On a database imported by an earlier build, the step shows a new packaged version; choose **Import new dataset version** once.
 4. **Verify Stripe account.** This is read-only. It must show **verified** and **matches STRIPE_EXPECTED_ACCOUNT_ID** before any write is enabled.
 5. **Prepare demo invoice.** This step is unchanged from v1: the test clock, 6,000 metered units, and an OPEN $12,000 invoice. When it finishes, the invoice is bound to the North Quay thread. **Start a fresh run** later archives the old thread (its history, credit and payment are kept) and opens a new thread with a new customer link. The `/` page always opens the newest one.
 6. **Webhook.** Signed events appear here as they arrive.
 
 ## 5. Smoke test
-1. **Customer.** Open `https://<stable-domain>/` (it redirects to the North Quay invoice). Above the fold: Relaydesk, *billed to North Quay UK Billing*, **$12,000.00 due**, `6,000 resolved tickets × $2.00`, and **Ask about this bill**.
+1. **Customer.** In `/presenter`, open the North Quay customer link (`/` is now the judge landing page). Above the fold: Relaydesk, *billed to North Quay UK Billing*, **$12,000.00 due**, `6,000 resolved tickets × $2.00`, and **Ask about this bill**.
 2. Click the suggested question, then **Send**. Within about 10 seconds the reply arrives, labelled **Relaydesk Billing Assistant · powered by Resolve**. Chips show the reads it made, for example *Recounted INV-NQ-11 usage* and *Checked agreement OF-NQ §3*. The reply gives 300 extra events ($600), 900 employee-closed tickets ($1,800), 4,800 billable ($9,600) and a $2,400 credit waiting for approval.
 3. Ask *Can you show me one of those tickets?*. The answer covers NQ-04801: billed twice ($4.00), closed by your employee, $0 allowed, already included in the $2,400. Then ask *How many times can one ticket count?*. It answers from §2 and proposes no new credit.
 4. **Analyst.** In another window, open `/inbox` and sign in. Open **North Quay UK Billing**. The conversation is on the left. The card on the right reads **Needs your approval · $2,400.00 credit**, with the basis rows and the customer line (*… covers quay-live. quay-live-ie has its own contract (OF-IR-701). Only quay-live tickets were counted.*).
@@ -66,6 +66,39 @@ Open `https://<stable-domain>/presenter` and sign in with `DEMO_ADMIN_SECRET`. T
 - **1:45. Approve and pay.** Approve the $2,400 credit. The customer sees *Credit note posted · balance now $9,600*. Pay with 4242. *Payment received* appears, verified through the signed webhook.
 - **2:15. Memory.** Save the match. In presenter tools, create case B and ask about the Irish team. The card says *Used the quay-live workspace confirmed in case A. Current agreement and activation checked.* Revoke the match: case B goes on hold before any usage is read. Restore it.
 - **2:45. Second seller.** Switch the inbox to Tideway Linen (simulated): 108 signed deliveries, $2,700, using no code or software-tenant data.
+
+## 7. Judge demo (self-guided)
+### Before judging (operator, once)
+1. Optional: in Vercel Production, set `JUDGE_SIGNUP_CODE` and give the code to judges. Leave it empty for open sign-up. Set the other limits only if you want different values (see `.env.example`), then **Redeploy**.
+2. In `/presenter`, complete steps 1–4 (configuration, migration to v4, data, Stripe account check).
+3. In step **5b Prepare judge invoices**, choose a count (one per expected judge, max 20 per click) and choose **Prepare N judge invoices**. Keep the page open; it advances each slot in bounded steps (test clock, 6,000 metered units, finalized OPEN invoice). Every slot must end **ready**. Use **Retry** on a failed slot. Nothing is prepared on page load or deploy.
+
+### What a judge does
+1. Open `https://<stable-domain>/`, choose **Create account** (email and password, plus the access code if you set one), then **Create my demo workspace**.
+2. Choose **Relaydesk** (recommended). The account switcher at the top left moves between Relaydesk and Tideway Linen. Each vendor has its own private workspace, and progress resumes where the judge left off.
+3. **Connect sources.** Choose **Connect demo sources**; every card is labelled *Simulated connections · sample records*. Open an example record on any card. The sentence under the cards shows how the names the different systems use for the customer link to one agreement.
+4. **Buyer invoice.** Choose **Open buyer invoice →**. One suggested prompt at a time fills the box; it can be edited, and **Send** uses the normal assistant. Back in the workspace, **Why this answer?** shows the exact text sent, the returned model, the reads and the cited facts. Each answer is labelled live model, template fallback, model unavailable, or replayed.
+5. **Review as AR.** The workspace reserves one prepared sandbox invoice for this judge. If none is available, or Stripe is not configured, the page says so and offers **Continue simulated**, after which every amount is labelled simulated. Choose **Approve $2,400.00 credit**. Payment is a separate buyer action: back on the buyer invoice, choose **Pay**, pay with `4242 4242 4242 4242`, and the signed webhook verifies it.
+6. **Learning.** Choose **Investigate case A**. It needs Operations, because the closure was mirrored by `closure-sync`. As Operations, confirm *For Relaydesk's closure-sync v1, use the original help-desk audit's final closer*. Case A becomes $0. Then **Compare reviewed context off vs on** for case B: off needs Operations, on is $2 and cites `reviewed_fact:<id>`. **Simulate closure-sync upgrade to v2**, **Revoke**, or **Provisioning retracts ACT-801** each hold the next run; the retraction holds before any ticket is read.
+7. **Compare models.** Pick an answer, choose a mode, then **Compare this answer** (three live comparisons per judge by default). Refreshing shows the stored result. The **Recorded evaluation** panel shows the human-labelled run b2529aab with its provenance.
+8. **Tideway Linen** (simulated). Switch vendor at the top left. Ask the suggested question about the upcoming $3,000 bill: 108 signed deliveries, $2,700, with a $300 simulated reduction to approve.
+
+### Deployed verification checklist
+- [ ] `/presenter` configuration all green; schema v4; data imported including closure-sync rows.
+- [ ] Stripe account verified; N pool slots **ready**.
+- [ ] Two judges in two browsers: each sees only their own conversation. Opening the other judge's `/api/cases/<id>/…` returns 403.
+- [ ] Judge AR step shows *a real test-mode invoice is bound*. The approval creates a `cn_…` credit note, and the invoice shows $9,600 remaining.
+- [ ] A test-card payment arrives through the webhook (`/presenter` webhook list) and the buyer sees *Payment received*. A `…0341` failure leaves $9,600 open.
+- [ ] Learning: A needs Operations → confirm → A $0; B off needs Operations, on $2. The v2 upgrade, revoke and ACT-801 retraction each hold.
+- [ ] Compare: one comparison stored; a refresh does not re-run it; the allowance counts down.
+
+### Three-minute judge script
+- **0:00.** Sign up, choose Relaydesk, choose **Connect demo sources**, open one example record, and read the linked-names sentence.
+- **0:30.** Open the buyer invoice, send the suggested question, then the follow-up. Change *$7,000* to *$8,000* in the last prompt and send it: the answer keeps $12,000 due, $2,400 pending, and $9,600 only if approved.
+- **1:10.** Open **Why this answer?**: exact text, returned model, reads, cited facts.
+- **1:30.** Review as AR and choose **Approve $2,400.00 credit**. On the buyer invoice the status now reads $9,600, and paying is the buyer's own step.
+- **2:00.** Learning: case A needs Operations; confirm the finding; case B off vs on gives *needs Operations* vs $2, citing the finding. Toggle the v2 upgrade and show the hold.
+- **2:40.** Compare this answer: two models on the same frozen evidence, next to the recorded, human-labelled evaluation.
 
 ## Notes
 - The assistant needs `OPENAI_API_KEY`; `OPENAI_MODEL` must support structured outputs (default `gpt-4.1-mini`). Without a key, replies are labelled *automated answer · template (AI unavailable)* and are built from the same verified facts.

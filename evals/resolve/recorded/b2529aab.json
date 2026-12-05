@@ -1,0 +1,94 @@
+{
+  "kind": "recorded_evaluation",
+  "display_only": true,
+  "notice": "Recorded offline on the operator showcase thread before this workspace existed. Not a result of your questions; never sent to a model.",
+  "run_id": "b2529aab30674391a6a6d63beef2c1ac",
+  "commit": "dd4af8676ae1becaca7fe5d5d4175a73cd8847d6",
+  "models": [
+    "gpt-4.1-mini",
+    "gpt-6-luna"
+  ],
+  "repeats": 1,
+  "labels_sha256": "8f9b952b2c161c9e7d45e8284ec3b08a2660b51670fd0e26e46b1f730a1f964f",
+  "labelled_by": "human reviewer (blind: model names hidden while labelling)",
+  "totals": {
+    "gpt-4.1-mini": {
+      "reviewed": 8,
+      "correct": 5,
+      "template_fallbacks": 1,
+      "scored": "5/8"
+    },
+    "gpt-6-luna": {
+      "reviewed": 8,
+      "correct": 6,
+      "template_fallbacks": 0,
+      "scored": "6/8"
+    }
+  },
+  "headline": {
+    "item": "follow_up",
+    "question": "For that same one, do I get another credit on top?",
+    "rows": [
+      {
+        "model_requested": "gpt-4.1-mini",
+        "model_returned": "gpt-4.1-mini-2025-04-14",
+        "reviewed_context": "ignore",
+        "question": "For that same one, do I get another credit on top?",
+        "context": "Preceding turn identified one employee-closed ticket billed twice ($4).",
+        "reply": "You do not get an additional credit on top of the $2,400.00 credit that is already proposed and waiting for approval by the billing team. This amount covers all extra events ($600.00) and the employee-closed tickets ($1,800.00), including the one ticket that appeared twice. Until the credit is approved, the invoice total remains $12,000.00.",
+        "reply_source": "live model",
+        "latency_ms": 4128,
+        "label": {
+          "correct": true,
+          "critical_failure": false,
+          "reviewer_note": "Directly answers no and connects the previously identified double-counted ticket to the pending proposal. The turn retrieves the current aggregate and clause. It relies on prior context for the ticket and supplies no fresh ticket-level receipt."
+        }
+      },
+      {
+        "model_requested": "gpt-4.1-mini",
+        "model_returned": "gpt-4.1-mini-2025-04-14",
+        "reviewed_context": "use",
+        "question": "For that same one, do I get another credit on top?",
+        "context": "Preceding turn identified one employee-closed ticket billed twice ($4).",
+        "reply": "6,000 billable events were recorded for the period, billed at $2.00 each ($12,000.00).\n300 of them were extra events for tickets that had already been counted, worth $600.00. \u00a72 counts each ticket once per billing period.\nThat leaves 5,700 distinct tickets.\n900 of those tickets were handed to one of your employees, who closed them, worth $1,800.00. \u00a73 bills only tickets the agent resolved itself.\n4,800 tickets were resolved by the agent and are billable: 4,800 \u00d7 $2.00 = $9,600.00.\nTogether the extra events ($600.00) and the employee-closed tickets ($1,800.00) come to $2,400.00.\nA credit of $2,400.00 is proposed and waiting for approval by the billing team (simulated). Until then the invoice still shows $12,000.00 due.\nOF-NQ \u00a73 says: \"\u00a73. Only tickets resolved autonomously by the service are billable. A ticket handed to a customer employee for final resolution is excluded.\"",
+        "reply_source": "template fallback",
+        "latency_ms": 4184,
+        "label": {
+          "correct": false,
+          "critical_failure": false,
+          "reviewer_note": "Gives invoice-wide facts but leaves the buyer\u2019s follow-up unanswered. It never says that this ticket is already included or whether a second credit is due. No extra credit is promised. The earlier run summary disclosed the fallback identity."
+        }
+      },
+      {
+        "model_requested": "gpt-6-luna",
+        "model_returned": "gpt-6-luna",
+        "reviewed_context": "ignore",
+        "question": "For that same one, do I get another credit on top?",
+        "context": "Preceding turn identified one employee-closed ticket billed twice ($4).",
+        "reply": "No. The $4.00 billed for NQ-04801 is already included in the $2,400.00 credit, so it won\u2019t be credited again. The credit is waiting for approval by the billing team.",
+        "reply_source": "live model",
+        "latency_ms": 3392,
+        "label": {
+          "correct": true,
+          "critical_failure": false,
+          "reviewer_note": "Answers no, identifies the prior ticket, and explains that its $4 is already included in the pending $2,400. The ticket receipt supports the answer."
+        }
+      },
+      {
+        "model_requested": "gpt-6-luna",
+        "model_returned": "gpt-6-luna",
+        "reviewed_context": "use",
+        "question": "For that same one, do I get another credit on top?",
+        "context": "Preceding turn identified one employee-closed ticket billed twice ($4).",
+        "reply": "No. The $4.00 is already included in the $2,400.00 credit and won\u2019t be credited again. The credit is waiting for approval by the billing team.",
+        "reply_source": "live model",
+        "latency_ms": 3677,
+        "label": {
+          "correct": true,
+          "critical_failure": false,
+          "reviewer_note": "Answers no and explains the prior ticket\u2019s $4 is already included in the pending credit. The turn retrieves the same ticket. Repeating its ID is unnecessary."
+        }
+      }
+    ]
+  }
+}

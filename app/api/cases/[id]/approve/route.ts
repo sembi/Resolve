@@ -1,8 +1,7 @@
-import { operator } from "@/lib/http";
+import { caseRoute } from "@/lib/http";
 import { approve } from "@/lib/cases";
 export const maxDuration = 60;
-export const POST = operator(async (req: Request, ctx: { params: Promise<{ id: string }> }) => {
-  const { id } = await ctx.params;
+export const POST = caseRoute(async (req, a) => {
   const { revision } = (await req.json()) as { revision: number };
-  return approve(id, Number(revision), "AR analyst (operator session)");
+  return approve(a.id, Number(revision), a.judge ? `AR analyst (${a.judge.email})` : "AR analyst (operator session)");
 });

@@ -1,0 +1,3 @@
+audit_id,tenant_id,ticket_id,system,final_closer,closer_detail,closed_at,mirrored_by
+HDA-55310,wk_7f31,NQ-09101,help-desk,customer_staff,Closed by a North Quay support employee after a phone call,2026-12-03T09:13:58Z,closure-sync v1
+HDA-55342,wk_7f31,NQ-09102,help-desk,support_ai,Resolved by the Relaydesk agent; customer confirmed by reply,2026-12-04T15:41:04Z,closure-sync v1
