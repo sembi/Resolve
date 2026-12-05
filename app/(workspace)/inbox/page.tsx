@@ -21,7 +21,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
     rows = await q<Row>(`SELECT c.id, c.invoice_ref, c.seller, c.mode, c.status, c.updated_at, c.thread_role,
         lm.body last_body, lm.role last_role, lm.created_at last_at
       FROM cases c LEFT JOIN LATERAL (SELECT body, role, created_at FROM messages WHERE case_id=c.id AND visibility='buyer' ORDER BY id DESC LIMIT 1) lm ON true
-      WHERE c.kind='thread' AND c.archived_at IS NULL AND c.seller=$1 ORDER BY COALESCE(lm.created_at, c.updated_at) DESC`, [seller]);
+      WHERE c.kind='thread' AND c.archived_at IS NULL AND c.workspace_id IS NULL AND c.seller=$1 ORDER BY COALESCE(lm.created_at, c.updated_at) DESC`, [seller]);
     m = await metrics();
   } catch {
     return <><h1>Inbox</h1><div className="status-line"><Pill tone="warn" dot>Not ready</Pill> The database is not set up yet. <a href="/presenter">Open presenter tools</a></div></>;

@@ -147,6 +147,7 @@ export interface ReviewedFact {
   scope_field: string; scope_value: string; scope_label: string | null; effective_from: string | null; effective_through: string | null;
   source_record: string; source_version: string; link_key: string; origin_case: string; reviewer: string;
   status: "active" | "revoked"; revoke_reason?: string | null; created_at?: string;
+  workspace_id?: string | null; kind?: "customer_match" | "closure_source"; detail?: Record<string, unknown> | null;
 }
 export interface MemoryCheck {
   outcome: "reused" | "invalidated" | "revoked" | "none";

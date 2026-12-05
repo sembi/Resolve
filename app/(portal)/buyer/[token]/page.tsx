@@ -9,15 +9,17 @@ import { PgStore } from "@/lib/db/pgStore";
 import { fixtureInvoice } from "@/lib/engine/run";
 import { liveInvoiceSnapshot } from "@/lib/stripe/live";
 import { q } from "@/lib/db/pool";
+import { currentJudge } from "@/lib/judges";
 import { day, usd } from "@/lib/view";
 import { loadPlayable, PLAYABLE } from "@/lib/events";
 import type { InvoiceSnapshot } from "@/lib/engine/types";
 
 export const dynamic = "force-dynamic";
 
-const FOLLOW_UPS: Record<string, string[]> = {
-  Relaydesk: ["Can you show me one of those tickets?", "How many times can one ticket count?", "What do we owe now?"],
-  "Tideway Linen": ["Can you show me one delivery?", "Are empty-cart pickups charged?", "What will the corrected bill be?"],
+/** One optional prompt at a time. It only fills the editable composer; the edited text is what gets sent. */
+const SEQUENCE: Record<string, string[]> = {
+  Relaydesk: ["Why did you charge us for tickets our staff closed?", "Show me one.", "Does that mean another $4 credit?", "I heard we only owe $7,000. What should I pay?"],
+  "Tideway Linen": ["", "Show me one delivery.", "Are empty-cart pickups charged?", "What will the corrected bill be?"],
 };
 
 /** Public buyer portal: only this buyer's own bill and conversation. */
@@ -43,11 +45,18 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const seller = c.seller;
   const unit = inv.meter_name === "ticket_outcome" ? "resolved tickets" : inv.meter_name.replace(/_/g, " ");
   const scripted = (() => { try { const p = PLAYABLE[c.invoice_ref]?.[0]; return p ? String((loadPlayable(p.file, p.step).payload as { body?: string }).body ?? "") : ""; } catch { return ""; } })();
-  const asked = messages.some((m) => m.role === "buyer");
-  const suggestions = asked ? (FOLLOW_UPS[seller] ?? []) : [scripted].filter(Boolean);
+  const askedCount = messages.filter((m) => m.role === "buyer").length;
+  const seq = SEQUENCE[seller] ?? [];
+  const next = askedCount < seq.length ? (seq[askedCount] || scripted) : "";
+  const suggestions = [next].filter(Boolean);
+  const judge = c.workspace_id ? await currentJudge().catch(() => null) : null;
+  const owner = judge ? (await q<{ judge_id: string; vendor: string }>("SELECT judge_id, vendor FROM workspaces WHERE id=$1", [c.workspace_id]))[0] : undefined;
+  const preview = owner && judge && owner.judge_id === judge.id ? owner.vendor : null;
 
   return (
     <>
+      {preview && <div className="preview-bar"><span>You&rsquo;re viewing {inv.customer_label.replace(/ (UK )?Billing$/, "")}&rsquo;s bill from {seller}.</span>
+        <span className="row"><a href={`/w/${preview}?step=ar`} className="btn secondary">Review as {seller} AR →</a><a href={`/w/${preview}`} className="tiny">Back to your workspace</a></span></div>}
       <header className="portal-h">
         <div className="portal-brand"><span className="seller-mark">{seller.slice(0, 1)}</span><b>{seller}</b></div>
         <span className="small muted">Billing</span>

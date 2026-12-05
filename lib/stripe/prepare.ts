@@ -15,6 +15,8 @@ export type PrepStep = "start" | "catalog" | "customer" | "report_usage" | "awai
 
 export interface PrepState {
   run_id: string;
+  /** Pool slot this run prepares (judge invoices). Absent = the operator's showcase run, bound to its own thread. */
+  slot?: string;
   strategy: Strategy;
   step: PrepStep;
   status: "working" | "waiting" | "done" | "failed";
@@ -37,24 +39,28 @@ export interface PrepState {
 const now = () => Math.floor(Date.now() / 1000);
 const isoNow = () => new Date().toISOString();
 
-export async function getPrep(): Promise<PrepState | undefined> {
-  return getState<PrepState>("stripe_prepare");
+const stateKey = (slot?: string) => (slot ? `stripe_prepare:${slot}` : "stripe_prepare");
+export async function getPrep(slot?: string): Promise<PrepState | undefined> {
+  return getState<PrepState>(stateKey(slot));
 }
 
 async function save(s: PrepState, msg?: string) {
   s.updated_at = isoNow();
   if (msg) { s.message = msg; s.log = [...s.log, { at: s.updated_at, msg }].slice(-40); }
-  await setState("stripe_prepare", s);
+  await setState(stateKey(s.slot), s);
+  if (s.slot) await q("UPDATE sandbox_pool SET status=CASE WHEN status IN ('claimed','ready') THEN status WHEN $2='failed' THEN 'failed' ELSE 'preparing' END, updated_at=now() WHERE slot=$1", [s.slot, s.status]);
   return s;
 }
 
 /** Start (or restart) an explicit preparation run. Never called on page load or deploy. */
-export async function startPrep(strategy: Strategy, force: boolean): Promise<PrepState> {
-  const existing = await getPrep();
+export async function startPrep(strategy: Strategy, force: boolean, slot?: string): Promise<PrepState> {
+  const existing = await getPrep(slot);
   if (existing && existing.status !== "failed" && !force) return existing;
-  const bound = await getObject(`invoice:${LIVE_INVOICE_REF}`);
-  if (bound && !force) throw new Error(`A demo invoice is already bound (${bound.stripe_id}). Use "start a fresh run" to replace it.`);
-  const s: PrepState = { run_id: randomBytes(4).toString("hex"), strategy, step: "start", status: "working", message: "", log: [], updated_at: isoNow() };
+  if (!slot) {
+    const bound = await getObject(`invoice:${LIVE_INVOICE_REF}`);
+    if (bound && !force) throw new Error(`A demo invoice is already bound (${bound.stripe_id}). Use "start a fresh run" to replace it.`);
+  }
+  const s: PrepState = { run_id: randomBytes(4).toString("hex"), slot, strategy, step: "start", status: "working", message: "", log: [], updated_at: isoNow() };
   return save(s, `Run ${s.run_id} started (${strategy === "test_clock" ? "test clock" : "billing-cycle reset"})`);
 }
 
@@ -66,8 +72,8 @@ function meteredLine(inv: Stripe.Invoice, priceId: string) {
 }
 
 /** Execute one bounded step of the preparation state machine. Safe to call repeatedly. */
-export async function advancePrep(): Promise<PrepState> {
-  const s = await getPrep();
+export async function advancePrep(slot?: string): Promise<PrepState> {
+  const s = await getPrep(slot);
   if (!s) throw new Error("No preparation run. Start one first.");
   if (s.status === "done" || s.status === "failed") return s;
   try {
@@ -137,7 +143,7 @@ export async function advancePrep(): Promise<PrepState> {
           }, { idempotencyKey: `resolve-customer-${s.run_id}-v2` });
           if (cust.livemode) throw new Error("livemode customer created — aborting");
           s.customer_id = cust.id;
-          await saveObject(`customer:sandbox-alias-702`, "customer", cust.id, account, false, { run: s.run_id });
+          await saveObject(s.slot ? `customer:sandbox-alias-702:${s.slot}` : `customer:sandbox-alias-702`, "customer", cust.id, account, false, { run: s.run_id });
           await save(s, `Customer ${cust.id} created${s.clock_id ? ` on test clock ${s.clock_id}` : ""}`);
         }
         const sub = await st.subscriptions.create({
@@ -225,10 +231,15 @@ export async function advancePrep(): Promise<PrepState> {
         if (inv.status !== "open" || inv.amount_remaining !== s.expected_units! * 200 || inv.collection_method !== "send_invoice" || inv.livemode)
           throw new Error(`Invoice ${inv.id} is ${inv.status} with ${inv.amount_remaining} remaining — expected open/${s.expected_units! * 200}`);
         s.invoice_id = inv.id; s.line_item_id = line.id; s.hosted_invoice_url = inv.hosted_invoice_url ?? undefined; s.invoice_number = inv.number ?? undefined;
-        await saveObject(`invoice:${LIVE_INVOICE_REF}`, "invoice", inv.id, account, false, { line_item_id: line.id, customer_id: s.customer_id, subscription_id: s.subscription_id, clock_id: s.clock_id, run_id: s.run_id, price_id: s.price_id });
-        const { bindLiveThread } = await import("../cases");
-        const bound = await bindLiveThread({ invoice_id: inv.id, account_id: account, line_item_id: line.id, customer_id: s.customer_id!, subscription_id: s.subscription_id, price_id: s.price_id, run_id: s.run_id, clock_id: s.clock_id }, "setup");
-        s.bound_case = bound.case_id;
+        const binding = { invoice_id: inv.id, account_id: account, line_item_id: line.id, customer_id: s.customer_id!, subscription_id: s.subscription_id, price_id: s.price_id, run_id: s.run_id, clock_id: s.clock_id };
+        if (s.slot) {
+          // Judge pool: the verified open invoice waits unclaimed until one judge's thread claims it atomically.
+          await q("UPDATE sandbox_pool SET status='ready', invoice_id=$2, binding=$3, updated_at=now() WHERE slot=$1 AND status<>'claimed'", [s.slot, inv.id, JSON.stringify(binding)]);
+        } else {
+          await saveObject(`invoice:${LIVE_INVOICE_REF}`, "invoice", inv.id, account, false, { line_item_id: line.id, customer_id: s.customer_id, subscription_id: s.subscription_id, clock_id: s.clock_id, run_id: s.run_id, price_id: s.price_id });
+          const { bindLiveThread } = await import("../cases");
+          s.bound_case = (await bindLiveThread(binding, "setup")).case_id;
+        }
         s.step = "done"; s.status = "done";
         return save(s, `Invoice ${inv.number ?? inv.id} finalized: OPEN, unpaid, ${line.quantity} metered units, $${(inv.total / 100).toFixed(2)} remaining`);
       }
@@ -242,8 +253,8 @@ export async function advancePrep(): Promise<PrepState> {
 }
 
 /** Retry the failed step of the current run (e.g. after a transient error or a fixed credential). */
-export async function retryPrep(): Promise<PrepState> {
-  const s = await getPrep();
+export async function retryPrep(slot?: string): Promise<PrepState> {
+  const s = await getPrep(slot);
   if (!s) throw new Error("No preparation run");
   if (s.status !== "failed") return s;
   s.status = "working";

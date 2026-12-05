@@ -160,7 +160,11 @@ export async function postBuyerMessage(caseId: string, clientMsgId: string, body
   if (!text) throw new Error("Empty message");
   if (!/^[A-Za-z0-9_-]{6,64}$/.test(clientMsgId)) throw new Error("Invalid message id");
   const dup = (await q<{ id: number }>("SELECT id FROM messages WHERE case_id=$1 AND client_msg_id=$2", [caseId, clientMsgId]))[0];
-  if (dup) return { duplicate: true, turn: (await turnFor(dup.id)) ?? (await runTurn(caseId, dup.id)) };
+  if (dup) {
+    const t = (await turnFor(dup.id)) ?? (await runTurn(caseId, dup.id));
+    await audit(caseId, actor, "assistant_replay", { turn: t.id, client_msg_id: clientMsgId });
+    return { duplicate: true, turn: t };
+  }
   const latest = await latestResult(caseId);
   if (!latest?.result.question) {
     await deliverEvent(caseId, { event_id: `msg-${clientMsgId}`, at: new Date().toISOString(), source: "buyer_portal", type: "customer_message", payload: { body: text, client_msg_id: clientMsgId } }, actor);

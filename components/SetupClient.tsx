@@ -134,6 +134,8 @@ export default function SetupClient() {
           </div>
         </Step>
 
+        <li className="vstep"><span className="vdot">5b</span><section className="card"><div className="card-h"><div><h2>Prepare judge invoices</h2><p>Each judge's Relaydesk workspace claims one verified, open sandbox invoice of its own when the judge opens the AR step. Prepare one per expected judge before judging. Each takes a few minutes (test clock and usage aggregation). Never runs on page load.</p></div></div><div className="card-b"><PoolPanel disabled={!!busy || !acct?.ok || !imported} strategy={strategy} /></div></section></li>
+
         <Step n={6} state={stateOf("hook")} title="Receive Stripe webhooks" sub={<>In the same Stripe test account, add the endpoint <code>{origin}/api/stripe/webhook</code> for <code>invoice.paid</code>, <code>invoice.payment_succeeded</code> and <code>invoice.payment_failed</code>. Then set <code>STRIPE_WEBHOOK_SECRET</code> in Vercel and redeploy.</>}>
           <div className="row" style={{ marginBottom: 10 }}>{c.STRIPE_WEBHOOK_SECRET === "set" ? <Badge ok>signing secret set</Badge> : <Badge warn>signing secret missing</Badge>}<span className="small muted">{hooks.length ? `${hooks.length} signed events received` : "No signed events yet. They arrive when the buyer pays."}</span></div>
           {!!hooks.length && <div className="tablewrap"><table className="rows"><thead><tr><th>Event</th><th>Type</th><th>Received</th><th>Outcome</th></tr></thead><tbody>
@@ -149,5 +151,50 @@ export default function SetupClient() {
         </Step>
       </ol>
     </>
+  );
+}
+
+function PoolPanel({ disabled, strategy }: { disabled: boolean; strategy: string }) {
+  const [p, setP] = useState<Any | null>(null);
+  const [n, setN] = useState(3);
+  const [msg, setMsg] = useState("");
+  const [running, setRunning] = useState(false);
+  const load = useCallback(async () => {
+    const r = await fetch("/api/setup/pool", { cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) setP(j); else setMsg(j.error ?? `HTTP ${r.status}`);
+    return j;
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const loop = async () => {
+    setRunning(true); setMsg("");
+    try {
+      for (let i = 0; i < 600; i++) {
+        const r = await post("/api/setup/pool", { action: "advance" });
+        await load();
+        if (!r.advanced?.length) break;
+        if (r.advanced.every((x: Any) => x.status === "waiting")) await new Promise((res) => setTimeout(res, 5000));
+      }
+    } catch (e) { setMsg((e as Error).message); }
+    setRunning(false);
+  };
+  const sum = p?.summary ?? {};
+  return (
+    <div className="stack">
+      <div className="row">
+        <Badge ok={sum.ready > 0} warn={!sum.ready}>{sum.ready ?? 0} ready</Badge>
+        <span className="small muted">{sum.preparing ?? 0} preparing · {sum.claimed ?? 0} claimed by judges · {sum.failed ?? 0} failed</span>
+      </div>
+      <div className="row">
+        <input type="number" min={1} max={20} value={n} onChange={(e) => setN(Number(e.target.value))} style={{ width: 80 }} aria-label="Number of invoices" />
+        <button disabled={disabled || running} onClick={async () => { try { await post("/api/setup/pool", { action: "add", n, strategy }); await loop(); } catch (e) { setMsg((e as Error).message); } }}>Prepare {n} judge invoice{n === 1 ? "" : "s"}</button>
+        {(sum.preparing ?? 0) > 0 && <button className="secondary" disabled={running} onClick={loop}>{running ? "Working…" : "Resume preparing"}</button>}
+      </div>
+      {msg && <p className="err small">{msg}</p>}
+      {!!p?.slots?.length && <div className="tablewrap"><table className="rows"><thead><tr><th>Slot</th><th>Status</th><th>Step</th><th>Invoice</th><th></th></tr></thead><tbody>
+        {p.slots.map((x: Any) => <tr key={x.slot}><td className="mono tiny">{x.slot}</td><td>{x.status}</td><td className="small">{x.step} · {x.message}</td><td className="mono tiny">{x.invoice_number ?? (x.invoice_id ? mask(x.invoice_id) : "")}</td>
+          <td>{x.status === "failed" && <button className="secondary" onClick={async () => { await post("/api/setup/pool", { action: "retry", slot: x.slot }); await loop(); }}>Retry</button>}</td></tr>)}
+      </tbody></table></div>}
+    </div>
   );
 }
