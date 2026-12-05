@@ -152,7 +152,7 @@ export async function executeEvidence(reqs: EvidenceRequest[], ctx: EvidenceCont
             { id: fid(), text: `That leaves ${distinct.toLocaleString()} distinct tickets.`, source: src },
             { id: fid(), text: `${human.toLocaleString()} of those tickets were handed to one of your employees, who closed them, worth ${usd(human * price)}. §3 bills only tickets the agent resolved itself.`, source: "product.lifecycle [verified workspace]; agreement §3" },
             { id: fid(), text: `${eligible.toLocaleString()} tickets were resolved by the agent and are billable: ${eligible.toLocaleString()} × ${usd(price)} = ${usd(eligible * price)}.`, source: src },
-            { id: fid(), text: `Together the extra events (${usd(extra * price)}) and the employee-closed tickets (${usd(human * price)}) come to ${usd((extra + human) * price)}.`, source: "computed from the counts above" },
+            { id: fid(), text: `Together the extra events (${usd(extra * price)}) and the employee-closed tickets (${usd(human * price)}) come to ${usd((extra + human) * price)}: ${(extra + human).toLocaleString()} events that are not billable.`, source: "computed from the counts above" },
           );
         } else {
           for (const f of r.usage.funnel) facts.push({ id: fid(), text: `${f.label.replace(/Billing scans at D-\d+/, "Billing scans at your contracted site")}: ${Math.abs(f.value).toLocaleString()}.`, source: src });

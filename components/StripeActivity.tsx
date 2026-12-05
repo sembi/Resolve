@@ -4,6 +4,13 @@ import Icon from "./Icon";
 
 /** The Stripe objects behind this dispute, in order, with IDs, amounts and dashboard links. */
 export default function StripeActivity({ a, compact = false }: { a: Activity; compact?: boolean }) {
+  if (a.preparing) {
+    return compact
+      ? <div className="sa-strip" aria-label="Stripe activity"><span className="sa-badge live">Stripe test mode</span><span className="sa-dot s-current"><i />Preparing your private test invoice: metering 6,000 events and closing the period</span></div>
+      : <section className="card sa" id="stripe-activity"><div className="card-h"><div><h2><span className="sa-logo">S</span> Stripe activity</h2>
+          <p>Stripe is building your private test invoice: it meters 6,000 ticket events and closes the billing period on a test clock. The objects appear here as soon as it is attached.</p></div>
+          <span className="sa-badge live"><span className="spin" /> Preparing</span></div></section>;
+  }
   if (compact) {
     return (
       <div className="sa-strip" aria-label="Stripe activity">
