@@ -2,17 +2,18 @@ import {hasConnector} from "@/lib/collections/connections";
 import { notFound, redirect } from "next/navigation";
 import Worklist from "@/components/collections/Worklist";
 import { fulfillPack } from "@/lib/collections/billing";
-import TopBar from "@/components/judge/TopBar";
+import AppShell, { type NavItem } from "@/components/shell/AppShell";
 import Connect, { type ConnectorView } from "@/components/judge/Connect";
 import WhyThisAnswer from "@/components/judge/WhyThisAnswer";
 import SandboxPanel from "@/components/judge/SandboxPanel";
 import LearnStep from "@/components/judge/LearnStep";
 import CompareStep from "@/components/judge/CompareStep";
 import CaseView from "@/components/CaseView";
+import Icon from "@/components/Icon";
 import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
 import { CONNECTORS, ensureWorkspace, isStep, linkedNames, workspaceHome, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
 import { turnsFor } from "@/lib/assistant/turn";
-import { getCase, latestResult } from "@/lib/cases";
+import { approvalsFor, getCase, latestResult } from "@/lib/cases";
 import { sandboxAvailable } from "@/lib/stripe/pool";
 import { q } from "@/lib/db/pool";
 import { findings } from "@/lib/experiment";
@@ -20,7 +21,10 @@ import { findings } from "@/lib/experiment";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const STEP_LABEL: Record<Step, string> = { connect: "Connections", graph:"Customer graph", collect: "Collections", buyer: "Buyer invoice", ar: "Review as AR", learn: "Reviewed context", compare: "Compare models" };
+const STEP_LABEL: Record<Step, string> = { connect: "Integrations", graph: "Customers", collect: "Collections", buyer: "Customer portal", ar: "Disputes", learn: "Learned context", compare: "Model evaluation" };
+const STEP_ICON: Record<Step, string> = { connect: "link", graph: "users", collect: "inbox", buyer: "external", ar: "alert", learn: "sparkle", compare: "flask" };
+const STEP_SECTION: Record<Step, string> = { collect: "", ar: "", graph: "", buyer: "", learn: "Intelligence", compare: "Intelligence", connect: "Workspace" };
+const NAV_ORDER: Step[] = ["collect", "ar", "graph", "buyer", "learn", "compare", "connect"];
 
 export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string; purchase?: string }> }) {
   const { vendor } = await params;
@@ -34,7 +38,18 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   if (step !== ws.last_step) await setStep(ws.id, step);
   const v = VENDORS[vendor];
   const pc = (await primaryCase(ws.id))!;
-  const steps = STEPS.filter((s) => vendor === "relaydesk" || (s !== "learn" && s !== "compare"));
+  const steps = NAV_ORDER.filter((s) => STEPS.includes(s) && (vendor === "relaydesk" || (s !== "learn" && s !== "compare")));
+  const [pcLatest, pcApprovals] = await Promise.all([latestResult(pc.id), approvalsFor(pc.id)]);
+  const applied = pcApprovals.some((a) => ["applied", "simulated_applied"].includes(a.status));
+  const awaiting = !!pcLatest?.result.question && !applied && pc.status !== "resolved";
+  const nav: NavItem[] = steps.map((s) => ({ step: s, label: STEP_LABEL[s], icon: STEP_ICON[s], section: STEP_SECTION[s], badge: s === "ar" && awaiting ? "1" : undefined }));
+  const allConnected = CONNECTORS[vendor].every((c) => ws.connections[c.key]);
+  const guide = [
+    { label: "Connect your sources", done: allConnected, href: `/w/${vendor}?step=connect` },
+    { label: `Ask as ${v.buyer}`, done: !!pcLatest?.result.question, href: `/buyer/${pc.token}` },
+    { label: vendor === "relaydesk" ? "Approve the credit" : "Approve the correction", done: applied, href: `/w/${vendor}?step=ar` },
+    ...(vendor === "relaydesk" ? [{ label: "Collect the payment", done: pc.status === "resolved", href: `/buyer/${pc.token}` }] : []),
+  ];
 
   let body: React.ReactNode = null;
   if (step === "connect" || step === "graph") {
@@ -66,13 +81,25 @@ export default async function Workspace({ params, searchParams }: { params: Prom
     const rep = await q<{ turn: string; n: string }>("SELECT detail->>'turn' turn, count(*) n FROM audit_log WHERE case_id=$1 AND action='assistant_replay' GROUP BY 1", [pc.id]);
     body = (
       <div className="stack">
-        <section className="card"><div className="card-b stack">
-          <h2>You&rsquo;re {v.buyer}&rsquo;s accounts-payable team</h2>
-          <p className="small muted">{vendor === "relaydesk" ? "North Quay sees an issued November bill of $12,000 from Relaydesk." : "Harborlight sees an upcoming $3,000 linen bill from Tideway before it is issued."} Ask anything. The vendor&rsquo;s billing assistant replies automatically to your first question and to follow-ups. One suggested prompt at a time fills the box; you can edit it before sending.</p>
-          <p className="tiny muted">Questions can also arrive by Slack or email; this demo uses the buyer portal.</p>
-          <div className="row"><a className="btn btn-lg" href={`/buyer/${pc.token}`}>Open buyer invoice →</a><a className="btn secondary" href={`/w/${vendor}?step=ar`}>Review as {v.title} AR</a></div>
-        </div></section>
-        <section className="card"><div className="card-h"><div><h2>Why this answer?</h2><p>Private to you. The buyer sees only the reply and buyer-safe evidence.</p></div></div>
+        <div className="page-head">
+          <div><h1>Customer portal</h1><p>Each customer gets a private link to their bill. Questions are answered by the billing assistant from your verified records.</p></div>
+        </div>
+        <section className="card portal-preview">
+          <div className="pp-main">
+            <span className="acct-mark lg">{v.buyer[0]}</span>
+            <div>
+              <div className="tiny muted">{vendor === "relaydesk" ? "Issued invoice" : "Upcoming bill · preview"}</div>
+              <h2>{v.buyer}</h2>
+              <div className="small muted"><span className="mono">{v.invoice_ref}</span> · {vendor === "relaydesk" ? "November usage · $12,000.00" : "Linen service · $3,000.00 estimated"}</div>
+            </div>
+          </div>
+          <div className="pp-side">
+            <a className="btn" href={`/buyer/${pc.token}`}><Icon name="external" size={14} />Open as {v.buyer}</a>
+            <a className="btn secondary" href={`/w/${vendor}?step=ar`}>Review as {v.title} AR</a>
+          </div>
+          <p className="pp-foot tiny muted">You act as {v.buyer}&rsquo;s accounts-payable team. Questions can also arrive by Slack or email; this workspace uses the portal.</p>
+        </section>
+        <section className="card"><div className="card-h"><div><h2>Conversation log</h2><p>Internal. The buyer sees only the reply and buyer-safe evidence.</p></div></div>
           <div className="card-b"><WhyThisAnswer turns={turns} replays={Object.fromEntries(rep.map((r) => [Number(r.turn), Number(r.n)]))} /></div></section>
       </div>
     );
@@ -97,12 +124,9 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   }
 
   return (
-    <div className="judge">
-      <TopBar vendor={vendor} email={judge.email} vendors={[{ key: "relaydesk", label: "Relaydesk" }, { key: "tideway", label: "Tideway Linen · preview a service bill" }]} />
-      <nav className="jsteps" aria-label="Demo steps">
-        {steps.map((s, i) => <a key={s} href={`/w/${vendor}?step=${s}`} className={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined}><span>{i + 1}</span>{STEP_LABEL[s]}</a>)}
-      </nav>
-      <main className="jmain">{body}</main>
-    </div>
+    <AppShell vendor={vendor} email={judge.email} step={step} nav={nav} crumb={STEP_LABEL[step]} guide={guide}
+      vendors={[{ key: "relaydesk", label: "Relaydesk", detail: "Usage billing · issued invoices" }, { key: "tideway", label: "Tideway Linen", detail: "Preview a service bill" }]}>
+      {body}
+    </AppShell>
   );
 }

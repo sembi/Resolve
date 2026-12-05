@@ -123,25 +123,36 @@ export default async function CaseView({ id, back, extra, decisionFirst }: { id:
         return (
           <div className="stack">
             {extra}
-            {r && <Trace steps={decisionTrace(r, approvals, payments)} />}
-            {r && latest ? (
-              <DecisionCard caseId={id} r={r} revision={latest.revision} approvals={approvals} payments={payments} live={live} kind={c.kind} memorySaved={memorySaved} compact
-                drawers={<>
-                  <Drawer label="See source records" icon="file" title="Which customer records belong to this bill?"><SourceRecords r={r} /></Drawer>
-                  <Drawer label="View decision history" icon="clock" title="Decision history">{history}</Drawer>
-                </>} />
-            ) : <section className="card"><div className="card-b"><p className="muted">Nothing to decide yet. The investigation starts when the customer asks a question.</p></div></section>}
-            {lastQ && <section className="card"><div className="card-b stack">
-              <div className="tiny muted">Latest question from {customer}</div>
-              <blockquote className="lquote">{lastQ.body}</blockquote>
-              {lastA && <><div className="tiny muted">Reply delivered to the buyer</div><p className="small">{lastA.body}</p></>}
-            </div></section>}
-            <Disclosure summary={`Full conversation (${messages.filter((m) => m.visibility === "buyer").length} messages)`}>
-              <Thread messages={messages} turns={turns} seller={c.seller} customer={customer} view="analyst" />
-              <Disclosure summary={<span className="small"><Icon name="chat" size={13} /> Reply as the billing team</span>}>
-                <ReplyBox caseId={id} subject="" body="" />
-              </Disclosure>
-            </Disclosure>
+            {r && <section className="card trace-card"><Trace steps={decisionTrace(r, approvals, payments)} /></section>}
+            <div className="case-grid">
+              <div className="stack">
+                {r && latest ? (
+                  <DecisionCard caseId={id} r={r} revision={latest.revision} approvals={approvals} payments={payments} live={live} kind={c.kind} memorySaved={memorySaved} compact
+                    drawers={<>
+                      <Drawer label="See source records" icon="file" title="Which customer records belong to this bill?"><SourceRecords r={r} /></Drawer>
+                      <Drawer label="View decision history" icon="clock" title="Decision history">{history}</Drawer>
+                    </>} />
+                ) : <section className="card"><div className="card-b empty"><Icon name="chat" size={22} /><h2>Nothing to decide yet</h2><p className="small muted">The investigation starts when the customer asks a question.</p>{token && <a className="btn secondary" href={`/buyer/${token}`}>Open customer view</a>}</div></section>}
+              </div>
+              <aside className="stack">
+                <section className="card">
+                  <div className="card-h"><div><h2>Conversation</h2><p>{messages.filter((m) => m.visibility === "buyer").length} messages with {customer}</p></div></div>
+                  <div className="card-b stack">
+                    {lastQ ? <>
+                      <div className="msg-mini buyer"><span className="avatar sm">{customer[0]}</span><div><div className="tiny muted">{customer} · latest question</div><p>{lastQ.body}</p></div></div>
+                      {lastA && <div className="msg-mini"><span className="avatar sm alt">{c.seller[0]}</span><div><div className="tiny muted">Billing assistant · delivered to the buyer</div><p>{lastA.body}</p></div></div>}
+                    </> : <p className="small muted">No messages yet.</p>}
+                    <Disclosure summary="Full conversation">
+                      <Thread messages={messages} turns={turns} seller={c.seller} customer={customer} view="analyst" />
+                      <Disclosure summary={<span className="small"><Icon name="chat" size={13} /> Reply as the billing team</span>}>
+                        <ReplyBox caseId={id} subject="" body="" />
+                      </Disclosure>
+                    </Disclosure>
+                  </div>
+                </section>
+                {r && <p className="tiny faint" style={{ padding: "0 4px" }}>Revision {latest!.revision} · computed {when(r.computed_at)}{inv && <> · service period {day(inv.period_start)}</>}</p>}
+              </aside>
+            </div>
           </div>
         );
       })() : <div className="ws-grid">
