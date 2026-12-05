@@ -6,12 +6,15 @@
  */
 import { q } from "../db/pool";
 import { usd } from "../view";
+import { sandboxAvailable } from "./pool";
 
 export type ActivityState = "done" | "current" | "pending" | "failed";
 export type StripeRef = { label: string; id: string; href?: string };
 export type ActivityStep = { key: string; title: string; detail: string; state: ActivityState; at?: string; refs: StripeRef[]; note?: string };
 export type Activity = {
   live: boolean;
+  /** A live case whose private Stripe test invoice is still being prepared (not sample mode). */
+  preparing?: boolean;
   steps: ActivityStep[];
   balance: { total: number; credited: number; paid: number; remaining: number } | null;
   hosted_url?: string;
@@ -131,14 +134,19 @@ export async function stripeActivity(caseId: string): Promise<Activity> {
   const prep = prepRow[0]?.value;
   const finalized = (prep?.log as { at: string; msg: string }[] | undefined)?.find((l) => /finaliz/i.test(l.msg))?.at;
   const d = res?.decision;
+  if (c?.mode === "live" && !invoiceId && (await sandboxAvailable().catch(() => ({ ok: false }))).ok) return { ...buildActivity({ live: false, invoice: null, approvals: [], replays: 0, payments: [], webhooks: [], proposed: null }), preparing: true, checks: [] };
+  // Bound before the first question: describe the invoice from the binding and its preparation run.
+  const units = (prep?.aggregated_units ?? prep?.preview_units ?? prep?.expected_units) as number | undefined;
+  const fromPrep = !res && b && prep ? { id: invoiceId, number: (prep.invoice_number as string) ?? null, total: (units ?? 0) * 200, quantity: units ?? null, unit_amount: 200,
+    livemode: false, hosted_url: (prep.hosted_invoice_url as string) ?? null, line_item_id: b.line_item_id, customer_id: b.customer_id, subscription_id: b.subscription_id } : null;
   return buildActivity({
     live: c?.mode === "live" && !!invoiceId,
-    invoice: res ? {
+    invoice: fromPrep ?? (res ? {
       id: invoiceId, number: (st.number as string) ?? (prep?.invoice_number as string) ?? null, total: Number(res.invoice.total_minor ?? 0),
       quantity: (res.invoice.quantity as number) ?? null, unit_amount: (res.invoice.unit_amount_minor as number) ?? null, status: res.invoice.status as string,
       livemode: st.livemode as boolean | undefined, hosted_url: (st.hosted_invoice_url as string) ?? (prep?.hosted_invoice_url as string) ?? null,
       line_item_id: (st.line_item_id as string) ?? b?.line_item_id, customer_id: b?.customer_id, subscription_id: b?.subscription_id,
-    } : null,
+    } : null),
     prep: prep ? { meter_id: prep.meter_id as string, expected_units: prep.expected_units as number, aggregated_units: prep.aggregated_units as number, batches: (prep.batches as unknown[] | undefined)?.length, clock_id: prep.clock_id as string, finalized_at: finalized, strategy: prep.strategy as string } : null,
     approvals, replays: Number(replays[0]?.n ?? 0), payments, webhooks,
     proposed: d && (d.outcome === "propose_credit_note" || d.outcome === "propose_draft_reduction") ? Math.abs(d.adjustment_minor ?? 0) : null,

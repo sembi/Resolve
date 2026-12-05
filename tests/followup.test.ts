@@ -63,3 +63,13 @@ describe("payable guard does not treat 'charge' as an amount-owed claim", () => 
     expect(checkReply(reply, facts, ["Why did you charge us for tickets our staff closed?"]).problems).toEqual([]);
   });
 });
+
+describe("live journey Dec 5 (second run): first answer naming the 1,200 non-billable events", () => {
+  it("passes the guard because the total is stated in the facts", async () => {
+    const c = await ctx();
+    const ev = await executeEvidence([{ kind: "usage_summary" }], c);
+    const facts = [...baseFacts(c), ...ev.flatMap((e) => e.facts)];
+    const reply = "Your invoice counted 6,000 events. 300 were extra events for tickets already counted (§2) and 900 tickets were closed by your employees (§3), so 1,200 events are not billable. A $2,400.00 credit is proposed and waiting for approval by the billing team; until then the invoice still shows $12,000.00 due.";
+    expect(checkReply(reply, facts, ["Why did you charge us for tickets our staff closed?"]).problems).toEqual([]);
+  });
+});
