@@ -203,7 +203,7 @@ export async function executeEvidence(reqs: EvidenceRequest[], ctx: EvidenceCont
           { id: fid(), text: `Final resolution of ${ticket}: ${actor}.`, source: `product.lifecycle [${ticket}]` },
           { id: fid(), text: `Allowed under §2 and §3 for ${ticket}: ${v.allowed_units} ${v.allowed_units === 1 ? "unit" : "units"}, ${usd(v.allowed_minor)}.`, source: "agreement §2, §3" },
         ];
-        if (v.over_minor > 0) facts.push({ id: fid(), text: includedInCredit ? `The ${usd(v.over_minor)} billed for ${ticket} is already included in the ${usd(ctx.money.credit_posted_minor || Math.abs(r.decision.adjustment_minor ?? 0))} credit; it is not credited again.` : `${usd(v.over_minor)} was billed above what the agreement allows for ${ticket}.`, source: `case revision ${ctx.revision}` });
+        if (v.over_minor > 0) facts.push({ id: fid(), text: includedInCredit ? `The ${usd(v.over_minor)} excess for ${ticket} is included in the ${ctx.money.credit_posted_minor ? "posted" : "proposed"} ${usd(ctx.money.credit_posted_minor || Math.abs(r.decision.adjustment_minor ?? 0))} credit.` : `${usd(v.over_minor)} was billed above what the agreement allows for ${ticket}.`, source: `case revision ${ctx.revision}` });
         else facts.push({ id: fid(), text: `${ticket} is billed correctly; nothing is owed back for it.`, source: `case revision ${ctx.revision}` });
         out.push({
           request: req, ok: true, activity: `Retrieved ticket ${ticket}`, facts,

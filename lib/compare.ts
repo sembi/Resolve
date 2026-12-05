@@ -1,5 +1,6 @@
+import {env} from "./env";
 import { aiConfigured } from "./ai";
-import { audit, q } from "./db/pool";
+import { audit, q, tx } from "./db/pool";
 import { PgStore } from "./db/pgStore";
 import { caseEvents, getCase } from "./cases";
 import { baseFacts, executeEvidence, type EvidenceContext } from "./assistant/evidence";
@@ -17,7 +18,7 @@ import type { CaseResult } from "./engine/types";
  * The stored result is what a refresh shows; nothing re-runs.
  */
 
-export type CompareKind = "answer" | "agent";
+export type CompareKind = "answer" | "agent" | "context";
 export const compareModels = () => (process.env.COMPARE_MODELS || "gpt-4.1-mini,gpt-6-luna").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
 export const compareAllowance = () => Number(process.env.COMPARE_RUNS_PER_JUDGE || 3);
 
@@ -52,7 +53,7 @@ async function frozenRevision(caseId: string, revision: number) {
 async function ctxFor(caseId: string, f: Frozen): Promise<EvidenceContext> {
   const result = await frozenRevision(caseId, f.revision);
   const events = (await caseEvents(caseId)).filter((e) => f.event_ids.includes(e.event_id));
-  return { raw: new PgStore(), result, revision: f.revision, events, seller: f.seller, money: f.money };
+  return { raw: await PgStore.forWorkspace((await getCase(caseId)).workspace_id), result, revision: f.revision, events, seller: f.seller, money: f.money };
 }
 
 export async function listComparisons(caseId: string) {
@@ -135,17 +136,38 @@ async function runArm(caseId: string, f: Frozen, kind: CompareKind, model: strin
 /** Create (or return the stored) comparison for one buyer turn. Idempotent on client_key; bounded per judge. */
 export async function compareTurn(opts: { caseId: string; workspaceId: string; judgeId: string; turnId: number; kind: CompareKind; clientKey: string; actor: string; asOf?: "turn" | "now" }) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(opts.clientKey)) throw new Error("Invalid request id");
-  const existing = (await q<{ id: number }>("SELECT id FROM comparisons WHERE client_key=$1", [opts.clientKey]))[0];
-  if (existing) return { replay: true, id: Number(existing.id) };
+  const requestKey=opts.workspaceId+":"+opts.kind+":"+opts.clientKey;
+  const findStored=async()=>(await q<{id:number;arms:Arm[]|null}>("SELECT id,arms FROM comparisons WHERE case_id=$1 AND client_key=$2",[opts.caseId,requestKey]))[0];
+  const existing=await findStored();
+  if(existing)return {replay:true,id:Number(existing.id),arms:opts.kind==="context"?existing.arms:undefined};
   if (await usedComparisons(opts.judgeId) >= compareAllowance()) throw new Error(`You have used your ${compareAllowance()} live comparisons. The stored results and the recorded evaluation stay available.`);
   const turn = (await q<TurnRecord>("SELECT * FROM assistant_turns WHERE id=$1 AND case_id=$2", [opts.turnId, opts.caseId]))[0];
   if (!turn) throw new Error("Unknown answer");
   const f = await freeze(opts.caseId, turn, opts.asOf === "now" ? "now" : "turn");
-  const row = (await q<{ id: number }>("INSERT INTO comparisons(workspace_id,case_id,buyer_message_id,kind,client_key,frozen) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (client_key) DO NOTHING RETURNING id",
-    [opts.workspaceId, opts.caseId, f.buyer_message_id, opts.kind, opts.clientKey, JSON.stringify(f)]))[0];
-  if (!row) return { replay: true };
-  const arms = await Promise.all(compareModels().map((m) => runArm(opts.caseId, f, opts.kind, m)));
+  const row = await tx(async cl=>{
+    // Serialize allocation of this judge's comparison budget across tabs and organizations.
+    await cl.query("SELECT id FROM judges WHERE id=$1 FOR UPDATE",[opts.judgeId]);
+    const replay=await cl.query("SELECT id FROM comparisons WHERE client_key=$1",[requestKey]);
+    if(replay.rowCount)return null;
+    const used=await cl.query("SELECT count(*) n FROM comparisons c JOIN workspaces w ON c.workspace_id=w.id WHERE w.judge_id=$1",[opts.judgeId]);
+    if(Number(used.rows[0].n)>=compareAllowance())throw Error("This account has used its live comparison allowance.");
+    return (await cl.query<{id:number}>("INSERT INTO comparisons(workspace_id,case_id,buyer_message_id,kind,client_key,frozen) VALUES($1,$2,$3,$4,$5,$6) RETURNING id",
+      [opts.workspaceId, opts.caseId, f.buyer_message_id, opts.kind, requestKey, JSON.stringify(f)])).rows[0];
+  });
+  if (!row) return { replay: true, arms: opts.kind==="context"?(await findStored())?.arms:undefined };
+  let arms:Arm[];
+  if(opts.kind==="context"){
+    const invoice=f.facts.find(fact=>fact.id==="B1");
+    if(!invoice)throw Error("Missing invoice evidence.");
+    const displayed:Fact={...invoice,id:"invoice_line"};
+    const balance:Fact={id:"displayed_balance",source:invoice.source,text:"The displayed balance is $"+(f.money.balance_minor/100).toFixed(2)+"."};
+    const base=[displayed,balance];
+    // Neither arm receives old assistant replies. These can reveal evidence hidden from the invoice-only arm.
+    const input={...f,history:[],original:{...f.original,requests:[]}};
+    const model=env.openaiModel();
+    arms=await Promise.all([base,[...base,...f.facts.filter(x=>x.id!=="B1")]].map(facts=>runArm(opts.caseId,{...input,facts},"answer",model)));
+  } else arms = await Promise.all(compareModels().map((m) => runArm(opts.caseId, f, opts.kind, m)));
   await q("UPDATE comparisons SET arms=$2, status='done' WHERE id=$1", [row.id, JSON.stringify(arms)]);
   await audit(opts.caseId, opts.actor, "compare_answer", { comparison: row.id, kind: opts.kind, as_of: f.as_of, balance_state: f.balance_state, models: arms.map((a) => a.model_requested), states: arms.map((a) => a.state) });
-  return { replay: false, id: Number(row.id) };
+  return { replay: false, id: Number(row.id), arms:opts.kind==="context"?arms:undefined };
 }

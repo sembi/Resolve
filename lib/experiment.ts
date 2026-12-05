@@ -66,8 +66,8 @@ export async function findings(wsId: string): Promise<(ClosureFinding & { create
   return r.map((f) => ({ id: Number(f.id), status: f.status, connector: f.detail.connector, version: f.detail.version, source_version: f.source_version, rule: RULE, effective_from: f.effective_from, effective_through: f.effective_through, reviewer: f.reviewer, origin: f.detail.origin, revoke_reason: f.revoke_reason, created_at: f.created_at, statement: f.detail.statement }));
 }
 
-async function identityFor(controls: Controls) {
-  const raw = new PgStore();
+async function identityFor(controls: Controls, workspaceId:string) {
+  const raw = await PgStore.forWorkspace(workspaceId);
   const inv = await fixtureInvoice(raw, INVOICE);
   const store = new ScopedStore(raw, inv.seller);
   const now = new Date().toISOString();
@@ -117,7 +117,7 @@ const template = (facts: Fact[]) => facts.map((f) => f.text).join(" ");
 /** Run one arm: identity → closure evidence (finding used only when arm != off) → model answer → guard. */
 async function runArm(ws: Workspace, caseKey: CaseKey, arm: ArmResult["arm"], question: string, controls: Controls, model: string | null): Promise<ArmResult> {
   const t0 = Date.now();
-  const { store, identity } = await identityFor(controls);
+  const { store, identity } = await identityFor(controls,ws.id);
   const all = await findings(ws.id);
   const finding = arm === "off" ? undefined : all[0];
   let outcome: ArmResult["outcome"];
@@ -168,7 +168,7 @@ const RUN_LIMIT = () => Number(process.env.EXPERIMENT_RUN_LIMIT || 40);
 
 function requireReady(ws: Workspace) {
   if (ws.vendor !== "relaydesk") throw new Error("The learning experiment uses Relaydesk records only");
-  const missing = ["product", "helpdesk", "contract"].filter((k) => !ws.connections[k]);
+  const missing = ["stripe","erp","product", "helpdesk", "contract"].filter((k) => !ws.connections[k]);
   if (missing.length) throw new Error(`Connect these demo sources first: ${missing.join(", ")}`);
 }
 
@@ -217,9 +217,9 @@ export async function confirmFinding(ws: Workspace, actor: string) {
   const runs = await listRuns(ws.id);
   const origin = [...runs].reverse().find((r) => r.case_key === "A" && r.result?.outcome.kind === "needs_operations");
   if (!origin) throw new Error("Run case A first: Operations can only answer a question the investigation asked");
-  const raw = new PgStore();
+  const raw = await PgStore.forWorkspace(ws.id);
   const store = new ScopedStore(raw, "Relaydesk");
-  const { identity, inv, chain } = await identityFor({});
+  const { identity, inv, chain } = await identityFor({},ws.id);
   if (identity.status !== "verified" || !identity.scope || !chain.agreement) throw new Error("The workspace relationship is not verified");
   store.grant(identity.scope.value, identity.scope.via);
   const c = await readClosure(store, identity.scope.value, CASES.A.ticket);

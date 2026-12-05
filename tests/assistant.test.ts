@@ -40,7 +40,8 @@ describe("evidence reads", () => {
     expect(text).toMatch(/900 of those .* \$1,800\.00/);
     expect(text).toMatch(/4,800 × \$2\.00 = \$9,600\.00/);
     expect(text).toMatch(/\$2,400\.00 is proposed and waiting for approval/);
-    expect(t.facts.map((f) => f.text).join(" ")).toMatch(/already included in the \$2,400\.00 credit/);
+    expect(checkReply(t.facts.map(f=>f.text).join("\n"),[...u.facts,...t.facts]).passed).toBe(true);
+    expect(t.facts.map((f) => f.text).join(" ")).toMatch(/included in the proposed \$2,400\.00 credit/);
   });
   it("refuses requests outside the menu and never reads other tenants", async () => {
     const r = await nq();

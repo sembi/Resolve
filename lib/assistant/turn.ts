@@ -107,11 +107,14 @@ export async function runTurn(caseId: string, buyerMessageId: number): Promise<T
       reply = plan.clarifying_question;
       by = plan.by;
     } else {
-      const ctx: EvidenceContext = { raw: new PgStore(), result: r, revision: latest!.revision, events: await caseEvents(caseId), seller: c.seller, money: await moneyState(caseId, r.invoice.stripe?.invoice_id, r) };
+      const ctx: EvidenceContext = { raw: await PgStore.forWorkspace(c.workspace_id), result: r, revision: latest!.revision, events: await caseEvents(caseId), seller: c.seller, money: await moneyState(caseId, r.invoice.stripe?.invoice_id, r) };
       evidence = await executeEvidence(plan.evidence_requests, ctx);
       const facts = [...baseFacts(ctx), ...evidence.flatMap((e) => e.facts)];
       const factOnly = evidence.flatMap((e) => e.facts);
-      if (!factOnly.length) {
+      const missingTicket=evidence.some(e=>e.request.kind==="ticket_example" && e.request.ticket_id && !e.ok);
+      if (missingTicket) {
+        status="needs_review";reply="I could not verify that ticket on this invoice. Can you check the ticket reference?";
+      } else if (!factOnly.length) {
         status = "needs_review";
         reply = templateCompose(plan, [], r.invoice.invoice_ref);
         notes.push("No verified facts were returned for the plan");

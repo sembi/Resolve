@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
-import AuthForm from "@/components/judge/AuthForm";
+import Enrollment from "@/components/judge/Enrollment";
+import { env,stripeKeyKind } from "@/lib/env";
 import Icon from "@/components/Icon";
 import { currentJudge } from "@/lib/judges";
 
@@ -21,7 +22,7 @@ export default async function Landing() {
           <li>See completed investigations on your own usage bill</li>
         </ul>
       </div>
-      <AuthForm needsCode={!!(process.env.JUDGE_SIGNUP_CODE ?? "").trim()} />
+      <Enrollment checkout={["secret_test","restricted_test"].includes(stripeKeyKind()) && !!env.expectedAccount()} />
     </div>
   );
 }

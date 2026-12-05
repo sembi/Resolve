@@ -1,3 +1,4 @@
+import {missingEvidence} from "./collections/connections";
 import { reportUsage } from "./collections/meter";
 import { recordInvestigation } from "./collections/billing";
 import { randomBytes } from "node:crypto";
@@ -140,7 +141,12 @@ function statusFor(r: CaseResult, approved: boolean) {
 export async function recompute(caseId: string, actor: string) {
   const c = await getCase(caseId);
   if (!c) throw new Error("Unknown case");
-  const raw = new PgStore();
+  if(c.workspace_id) {
+    const ws=(await q<{vendor:string;connections:Record<string,string>}>("SELECT vendor,connections FROM workspaces WHERE id=$1",[c.workspace_id]))[0];
+    const missing=missingEvidence(ws.vendor,ws.connections);
+    if(missing.length)throw Error("Connect supporting records before investigating: "+missing.join(", ")+".");
+  }
+  const raw = await PgStore.forWorkspace(c.workspace_id);
   const { inv, note } = await invoiceFor(c, raw);
   if (inv.origin !== "stripe_live") {
     // Simulated approvals already applied to this simulated bill reduce what remains (no Stripe involved).

@@ -6,7 +6,7 @@ type Example = { title: string; subtitle: string; source: string; row_key: strin
 export type ConnectorView = { key: string; label: string; system: string; description: string; connected: boolean; counts: { label: string; n: number }[]; examples: Example[]; note?: string };
 type Linked = { agreement: string; names: { system: string; name: string; source: string; row_key: string }[]; covers: { name: string; detail: string; source: string; row_key: string } | null };
 
-export default function Connect({ vendor, connectors, linked, nextHref }: { vendor: string; connectors: ConnectorView[]; linked: Linked | null; nextHref: string }) {
+export default function Connect({ vendor, connectors, linked, nextHref, graph=false }: { vendor: string; connectors: ConnectorView[]; linked: Linked | null; nextHref: string; graph?: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
@@ -38,15 +38,14 @@ export default function Connect({ vendor, connectors, linked, nextHref }: { vend
   return (
     <div className="stack">
       <div className="status-line"><span className="pill p-sim dot">Simulated connections · sample records</span> Each source exposes preloaded fixture records to your workspace only. Nothing outside this demo is contacted.</div>
-      {!all && (
-        <section className="card"><div className="card-b stack">
-          <h2>Connect this vendor&rsquo;s sample sources</h2>
-          <p className="small muted">{connectors.map((c) => c.label).join(" · ")}</p>
-          <div className="row"><button className="btn-lg" disabled={!!busy} onClick={() => post({ all: true }, "all")}>{busy === "all" ? <span className="spin" /> : null}Connect sample sources</button></div>
-        </div></section>
-      )}
+      {!graph && <section className="card"><div className="card-b stack">
+          <h1>Connect your tools</h1>
+          <p>Start with Stripe to see an invoice. Add the sources your team uses to investigate charges and follow up with buyers.</p>
+          <div className="row"><a className="btn" href={nextHref}>Open collections worklist →</a>{!all && <button className="secondary" disabled={!!busy} onClick={()=>post({all:true},"all")}>Connect all demo sources</button>}</div>
+        </div></section>}
+      {graph && !linked && <div className="card"><div className="card-b"><h2>Trace the customer match</h2><p>Connect billing, customer records and the agreement first. Relaydesk checks provisioning and can add a Salesforce alias. Tideway uses its dispatch directory.</p><a href={`/w/${vendor}?step=connect`}>Choose sources</a></div></div>}
       {err && <p className="err small">{err}</p>}
-      {all && linked && (
+      {graph && linked && (
         <section className="card linked">
           <div className="card-b stack">
             <div className="tiny muted">Customer context graph</div>
@@ -60,9 +59,7 @@ export default function Connect({ vendor, connectors, linked, nextHref }: { vend
           </div>
         </section>
       )}
-      <details className="disc">
-        <summary>{all ? "See why these match" : "Sources and example records"}</summary><div className="db">
-        {all && linked && <p className="small muted">Different names, one customer. A similar label only suggests a candidate; only a signed record that grants authority ({linked.agreement}) lets the assistant read usage.</p>}
+      {!graph && <section>
         <div className="conn-grid">
           {connectors.map((c) => (
             <section key={c.key} className={`card conn ${c.connected ? "on" : ""}`}>
@@ -85,7 +82,7 @@ export default function Connect({ vendor, connectors, linked, nextHref }: { vend
             </section>
           ))}
         </div>
-      </div></details>
+      </section>}
       {open && (
         <div className="modal" role="dialog" aria-modal="true" aria-label={open.title} onClick={() => setOpen(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>

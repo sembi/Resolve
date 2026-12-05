@@ -1,3 +1,8 @@
+import {q} from "@/lib/db/pool";
+import { hasMessaging,channelConnected,missingEvidence } from "@/lib/collections/connections";
+import { listComparisons } from "@/lib/compare";
+import { turnsFor } from "@/lib/assistant/turn";
+import QuestionLab from "./QuestionLab";
 import Action from "../Action";
 import Purchase from "./Purchase";
 import { getPlan, usageCounts } from "@/lib/collections/meter";
@@ -27,9 +32,9 @@ export default async function Worklist({
 }) {
   const url = `/api/w/${ws.vendor}/collections`;
   const link = (step: string) => `/w/${ws.vendor}?step=${step}`;
-  const connected =
-    ws.connections.stripe &&
-    (ws.vendor === "tideway" || (ws.connections.erp && ws.connections.inbox));
+  const connected=!!ws.connections.stripe;
+  const fullQueue=connected && !!ws.connections.erp && hasMessaging(ws.connections);
+  const missing=missingEvidence(ws.vendor,ws.connections);
   const action = (signal: string, label: string) => (
     <Action url={url} body={{ signal }} label={label} secondary />
   );
@@ -52,11 +57,17 @@ export default async function Worklist({
   const base = connected
     ? await fixtureInvoice(new PgStore(), vendor.invoice_ref)
     : null;
+  const erpOnly=!connected && !!(ws.connections.erp || ws.connections.customer);
+  const posted=erpOnly?await q<{ref:string;customer:string;balance:number;currency:string}>(`SELECT i.row_key ref,c.data->>'bill_to_name' customer,(i.data->>'posted_open_balance_minor')::integer balance,i.data->>'currency' currency
+    FROM src_rows i JOIN src_rows c ON c.source='erp.customer_master' AND c.row_key=i.data->>'erp_account'
+    WHERE i.source='erp.invoices' AND c.data->>'seller'=$1 AND i.data->>'erp_status'='posted_open' ORDER BY i.row_key`,[vendor.seller]):[];
   const samples =
-    connected && ws.vendor === "relaydesk" ? await scan(ws) : null;
+    fullQueue && ws.vendor === "relaydesk" ? await scan(ws) : null;
   const correction = [...approvals]
     .reverse()
     .find((a) => ["applied", "simulated_applied"].includes(a.status));
+  const previousTurn = connected && !missing.length ? (await turnsFor(caseId)).filter(t=>t.reply).at(-1):undefined;
+  const storedPair=previousTurn?(await listComparisons(caseId)).find(c=>c.kind==="context" && Number(c.buyer_message_id)===Number(previousTurn.buyer_message_id) && c.status==="done"):undefined;
   const title =
     c.status === "resolved"
       ? "Payment verified"
@@ -79,22 +90,25 @@ export default async function Worklist({
         </p>
         {connected && (
           <div className="row">
-            <a href="#buyer-question">Inspect {vendor.buyer}’s invoice</a>
+            <a href="#buyer-question">Ask about {vendor.buyer}’s invoice</a>
             <a href="#resolve-plan">View Resolve usage billing</a>
           </div>
         )}
       </header>
+      {erpOnly && <section className="card"><div className="card-b stack"><h2>Open items from NetSuite</h2>
+      {posted.length?posted.map(i=><div className="watch-row" key={i.ref}><b>{i.customer}</b><span>{i.ref} · {new Intl.NumberFormat("en-US",{style:"currency",currency:i.currency}).format(i.balance/100)}</span><span>Awaiting billing status</span></div>):<p>No posted open items for this organization in the sample ledger.</p>}</div></section>}
       {!connected && (
         <section className="card">
           <div className="card-b">
             <h2>Start watching invoices</h2>
-            <p>Connect the preloaded source records for this workspace.</p>
+            <p>Connect Stripe to watch issued invoices. Your sample data is already prepared.</p>
             <a className="btn" href={link("connect")}>
               Connect sample sources
             </a>
           </div>
         </section>
       )}
+      {connected && ws.vendor==="relaydesk" && !fullQueue && <p className="small">Monitoring the Stripe invoice below. <a href={link("connect")}>Add NetSuite and a messaging source</a> to see collection follow-ups across customers.</p>}
       {samples && (
         <section className="card">
           <div className="card-b stack">
@@ -138,7 +152,7 @@ export default async function Worklist({
             </div>
             {ws.connections.portal ? (
               <>
-                <details open>
+                <details>
                   <summary>Harbor Press · no receipt in its AP portal</summary>
                   {samples.lookupRows.map(({ invoice, check, title }) => (
                     <div className="watch-row" key={invoice.id}>
@@ -190,7 +204,7 @@ export default async function Worklist({
             ) : (
               <a href={link("connect")}>Connect the sample buyer AP portal</a>
             )}
-            <details open>
+            <details>
               <summary>Fern Coast says it already paid two invoices</summary>
               <p className="small">
                 Remittance {samples.advice.transfer_reference} allocates{" "}
@@ -247,8 +261,9 @@ export default async function Worklist({
                   ? "North Quay can ask whether employee-closed tickets belong on its bill. A question pauses collection while Resolve checks the evidence."
                   : "Harborlight can check which linen deliveries are billable before the draft is issued.")}
             </p>
+            {!missing.length ? <QuestionLab caseId={caseId} token={token} vendor={ws.vendor} buyer={vendor.buyer} prior={previousTurn?{id:Number(previousTurn.id),question:previousTurn.question,reply:previousTurn.reply!,status:previousTurn.status,by:previousTurn.by}:undefined} pair={storedPair?.arms??[]}/> : <p><a href={link("connect")}>Connect supporting records</a> to investigate this invoice. Needed: {missing.join(", ")}.</p>}
             {samples && (
-              <details open>
+              <details>
                 <summary>Incoming buyer messages</summary>
                 <p className="small">
                   Deliver a sample message. Resolve matches the source account
@@ -259,7 +274,7 @@ export default async function Worklist({
                   {portalSamples.incoming
                     .filter(
                       (m) =>
-                        (m.channel !== "AP portal" || ws.connections.portal) &&
+                        channelConnected(ws.connections,m.channel) &&
                         !samples.events.some(
                           (e) => e.key === "inbound:" + m.id,
                         ),
@@ -285,7 +300,9 @@ export default async function Worklist({
               </details>
             )}
             <div className="row">
-              <a className="btn" href={`/buyer/${token}`}>
+              <a href={link("graph")}>See how the customer matched</a>
+              {ws.vendor==="relaydesk" && <a href={link("learn")}>Teach Resolve from a decision</a>}
+              <a className="btn secondary" href={`/buyer/${token}`}>
                 Open buyer conversation
               </a>
               {latest && (

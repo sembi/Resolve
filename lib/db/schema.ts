@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -332,6 +332,12 @@ CREATE TABLE IF NOT EXISTS resolve_cash_demo (
  customer_id text UNIQUE, invoice_id text UNIQUE, funding_started timestamptz,
  funding_id text, evidence jsonb, checked_at timestamptz
 );
+CREATE TABLE IF NOT EXISTS resolve_enrollments (
+  id text PRIMARY KEY, vendor text NOT NULL, email text NOT NULL, simulated boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(), session_id text UNIQUE, paid boolean NOT NULL DEFAULT false, claimed_by text REFERENCES judges(id)
+);
+ALTER TABLE comparisons DROP CONSTRAINT IF EXISTS comparisons_kind_check;
+ALTER TABLE comparisons ADD CONSTRAINT comparisons_kind_check CHECK(kind IN ('answer','agent','context'));
 CREATE TABLE IF NOT EXISTS collection_ledgers (
   case_id text PRIMARY KEY REFERENCES cases(id), snapshot jsonb NOT NULL
 );
