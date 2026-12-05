@@ -1,12 +1,15 @@
 import { caseRoute } from "@/lib/http";
 import { latestResult, recompute } from "@/lib/cases";
-import { claimForCase, poolSummary } from "@/lib/stripe/pool";
+import { reserveForCase } from "@/lib/stripe/pool";
 export const maxDuration = 60;
-/** Bind one prepared sandbox invoice to this judge thread (atomic, idempotent), then recompute against Stripe. */
+/**
+ * Bind this judge thread to its own sandbox invoice (atomic, idempotent). If none is ready, make sure one is being
+ * prepared and advance preparation by one bounded step; the AR panel polls this route until it is bound.
+ * Returns only judge-safe state: no pool counts.
+ */
 export const POST = caseRoute(async (_req, a) => {
-  const r = await claimForCase(a.id, a.actor);
+  const r = await reserveForCase(a.id, a.actor);
   const latest = await latestResult(a.id);
-  // Recompute once the binding exists but the current revision still reflects the fixture bill.
   if (r.binding && latest && latest.result.invoice.origin !== "stripe_live") await recompute(a.id, a.actor);
-  return { ...r, pool: await poolSummary() };
+  return { state: r.state, bound: !!r.binding, progress: r.progress ?? null };
 });

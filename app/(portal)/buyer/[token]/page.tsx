@@ -43,7 +43,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const due = isDraft ? inv.total_minor - simAdj : inv.amount_remaining_minor - simAdj;
   const isPaid = inv.status === "paid" || payments.some((p) => p.status === "succeeded" && p.verified);
   const seller = c.seller;
-  const unit = inv.meter_name === "ticket_outcome" ? "resolved tickets" : inv.meter_name.replace(/_/g, " ");
+  const unit = inv.meter_name === "ticket_outcome" ? "recorded ticket events" : inv.meter_name.replace(/_/g, " ");
   const scripted = (() => { try { const p = PLAYABLE[c.invoice_ref]?.[0]; return p ? String((loadPlayable(p.file, p.step).payload as { body?: string }).body ?? "") : ""; } catch { return ""; } })();
   const askedCount = messages.filter((m) => m.role === "buyer").length;
   const seq = SEQUENCE[seller] ?? [];
@@ -55,8 +55,8 @@ export default async function Page({ params }: { params: Promise<{ token: string
 
   return (
     <>
-      {preview && <div className="preview-bar"><span>You&rsquo;re viewing {inv.customer_label.replace(/ (UK )?Billing$/, "")}&rsquo;s bill from {seller}.</span>
-        <span className="row"><a href={`/w/${preview}?step=ar`} className="btn secondary">Review as {seller} AR →</a><a href={`/w/${preview}`} className="tiny">Back to your workspace</a></span></div>}
+      {preview && <div className="preview-bar"><span>You&rsquo;re <b>{inv.customer_label.replace(/ (UK )?Billing$/, "").replace(/ Ltd$/, "")}</b>, the buyer. Ask {seller} about this bill below.</span>
+        <span className="row"><a href={`/w/${preview}?step=ar`} className="btn secondary">Review as {seller} AR →</a></span></div>}
       <header className="portal-h">
         <div className="portal-brand"><span className="seller-mark">{seller.slice(0, 1)}</span><b>{seller}</b></div>
         <span className="small muted">Billing</span>
@@ -69,7 +69,9 @@ export default async function Page({ params }: { params: Promise<{ token: string
               <div className="small muted">{isDraft ? "Upcoming bill" : "Invoice"} <span className="mono">{inv.stripe?.number ?? inv.invoice_ref}</span> · billed to <b style={{ color: "var(--ink)" }}>{inv.customer_label}</b></div>
               <div className="inv-amt">{usd(isPaid ? inv.total_minor - credit : due)} <span className="small muted" style={{ fontWeight: 500 }}>{isPaid ? "paid" : isDraft ? (simAdj ? "corrected" : "to be billed") : "due"}</span></div>
               <div className="inv-line">{inv.quantity.toLocaleString()} {unit} × {usd(inv.unit_amount_minor)} = {usd(inv.line_amount_minor)} · {day(inv.period_start)} – {day(new Date(Date.parse(inv.period_end_exclusive) - 1).toISOString())}</div>
-              {credit > 0 && <div className="inv-line ok">Credit {usd(credit)}{simAdj ? " (simulated)" : ""} applied · original {usd(inv.total_minor)} stays on record</div>}
+              {credit > 0 && (isDraft
+                ? <div className="inv-line ok">Draft corrected from {usd(inv.total_minor)} to {usd(inv.total_minor - credit)} (simulated) · not issued yet</div>
+                : <div className="inv-line ok">Credit {usd(credit)}{simAdj ? " (simulated)" : ""} applied · original {usd(inv.total_minor)} stays on record</div>)}
             </div>
             <div className="inv-actions">
               {isPaid ? <Pill tone="ok" dot>Paid</Pill> : isDraft ? <Pill tone="sim" dot>Not issued yet</Pill> : <Pill tone="info" dot>Open</Pill>}

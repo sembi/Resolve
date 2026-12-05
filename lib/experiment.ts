@@ -80,7 +80,10 @@ async function identityFor(controls: Controls) {
   return { store, inv, chain, identity };
 }
 
-function factsFor(o: ClosureOutcome | { kind: "identity_hold"; reason: string }, reads: ClosureRead[], f: ClosureFinding | undefined, usedFinding: boolean, stale: string | undefined): Fact[] {
+/** The buyer says someone on their side closed the ticket: a claim to attribute to them, never to state as verified. */
+const BUYER_CLOSED = /\b(our|my|we|us)\b[^.?!]{0,40}\b(staff|team|employees?|agents?|people|closed|resolved)\b[^.?!]{0,30}\b(closed|resolved|handled)?/i;
+
+function factsFor(o: ClosureOutcome | { kind: "identity_hold"; reason: string }, reads: ClosureRead[], f: ClosureFinding | undefined, usedFinding: boolean, stale: string | undefined, question = ""): Fact[] {
   const out: Fact[] = [];
   let n = 0;
   const id = () => `E${++n}`;
@@ -103,7 +106,8 @@ function factsFor(o: ClosureOutcome | { kind: "identity_hold"; reason: string },
       ? { id: id(), text: `Under the agreement only tickets the agent resolved itself are billable, so the allowed charge for ${o.ticket} is ${usd(0)} and the ${usd(o.billed_minor)} billed for it should be credited after billing-team approval.`, source: "computed: agreement §3 + audit row" }
       : { id: id(), text: `The agent resolved ${o.ticket} itself, so the ${usd(o.allowed_minor)} charge is correct and nothing is owed back for it.`, source: "computed: agreement §3 + audit row" });
   } else if (o.kind === "needs_operations") {
-    out.push({ id: id(), text: `No amount is computed for ${o.ticket} until Operations answers; the ${usd(o.billed_minor)} charge is unchanged for now and nothing has been credited.`, source: "computed: no authority to read the closer" });
+    const claimed = BUYER_CLOSED.test(question) && /\b(closed|resolved|handled)\b/i.test(question);
+    out.push({ id: id(), text: `${claimed ? "You've told us your staff closed it. " : ""}The synced record doesn't identify the closer, so we've asked Operations to verify the ${usd(o.billed_minor)} charge for ${o.ticket}. Until they answer, the charge is unchanged and nothing has been credited.`, source: claimed ? "buyer message (unverified claim); computed: no authority to read the closer" : "computed: no authority to read the closer" });
   }
   return out;
 }
@@ -128,7 +132,7 @@ async function runArm(ws: Workspace, caseKey: CaseKey, arm: ArmResult["arm"], qu
   }
   const used = outcome.kind === "decided" && outcome.via === "reviewed_finding";
   const stale = finding && !used && checks.length ? checks.filter((c) => !c.ok).map((c) => c.label.toLowerCase()).join("; ") : undefined;
-  const facts = factsFor(outcome, reads, finding, used, stale);
+  const facts = factsFor(outcome, reads, finding, used, stale, question);
 
   let answer: ArmResult["answer"] = { text: template(facts), by: "template", model_requested: model, model_returned: null, cited: facts.map((f) => f.id), guard: { passed: true, problems: [] }, ms: 0 };
   if (model && aiConfigured()) {

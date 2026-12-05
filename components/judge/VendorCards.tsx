@@ -2,11 +2,11 @@
 import { useState } from "react";
 
 const CARDS = [
-  { vendor: "relaydesk", name: "Relaydesk", line: "$2 per AI-resolved support ticket", body: "North Quay questions an issued $12,000 November invoice. Ends with a Stripe sandbox credit note and a test-card payment.", recommended: true },
+  { vendor: "relaydesk", name: "Relaydesk", line: "$2 per AI-resolved support ticket", body: "Review overdue accounts, reconcile a transfer and investigate North Quay’s $12,000 usage bill.", recommended: true },
   { vendor: "tideway", name: "Tideway Linen", line: "$25 per signed clean delivery", body: "A hotel questions an upcoming $3,000 bill before it is issued. Simulated end to end.", recommended: false },
 ];
 
-export default function VendorCards() {
+export default function VendorCards({ sandbox }: { sandbox: boolean }) {
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState("");
   const enter = async (v: string) => {
@@ -24,7 +24,7 @@ export default function VendorCards() {
             {c.recommended && <span className="pill p-info">Recommended</span>}
             <span className="seller-mark">{c.name[0]}</span>
             <b>{c.name} — {c.line}</b>
-            <span className="small muted">{c.body}</span>
+            <span className="small muted">{c.body}{c.vendor === "relaydesk" ? (sandbox ? " Ends with a credit note on your own Stripe test invoice and a test-card payment." : " Practice the correction with sample data. Card payment is unavailable for this run.") : ""}</span>
             <span className="vendor-go">{busy === c.vendor ? <span className="spin" /> : "Enter →"}</span>
           </button>
         ))}

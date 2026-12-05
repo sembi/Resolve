@@ -24,45 +24,68 @@ export default function Connect({ vendor, connectors, linked, nextHref }: { vend
     const j = await r.json().catch(() => ({}));
     setOpen({ title, record: r.ok ? j.data : { error: j.error } });
   };
+  const summary = linked && (() => {
+    const [a, b, ...rest] = linked.names;
+    const rec = (n: { system: string; name: string; source: string; row_key: string }) => <button className="link" onClick={() => openRecord(`${n.system} · ${n.name}`, n.source, n.row_key)}>{n.name}</button>;
+    return (
+      <p className="lead">
+        {a && <>{rec(a)} in {a.system}</>}{b && <> is {rec(b)} in the {b.system}.</>}
+        {rest.map((n) => <span key={n.system}> {n.system === "CRM" ? <>Sales calls it {rec(n)}.</> : <>The {n.system} record is {rec(n)}.</>}</span>)}
+        {linked.covers && <> Its signed agreement covers <button className="link" onClick={() => openRecord(linked.covers!.name, linked.covers!.source, linked.covers!.row_key)}>{linked.covers.name}</button>.</>}
+      </p>
+    );
+  })();
   return (
     <div className="stack">
       <div className="status-line"><span className="pill p-sim dot">Simulated connections · sample records</span> Each source exposes preloaded fixture records to your workspace only. Nothing outside this demo is contacted.</div>
-      {!all && <div className="row"><button className="btn-lg" disabled={!!busy} onClick={() => post({ all: true }, "all")}>{busy === "all" ? <span className="spin" /> : null}Connect demo sources</button><span className="small muted">or connect one at a time below.</span></div>}
+      {!all && (
+        <section className="card"><div className="card-b stack">
+          <h2>Connect this vendor&rsquo;s sample sources</h2>
+          <p className="small muted">{connectors.map((c) => c.label).join(" · ")}</p>
+          <div className="row"><button className="btn-lg" disabled={!!busy} onClick={() => post({ all: true }, "all")}>{busy === "all" ? <span className="spin" /> : null}Connect sample sources</button></div>
+        </div></section>
+      )}
       {err && <p className="err small">{err}</p>}
-      <div className="conn-grid">
-        {connectors.map((c) => (
-          <section key={c.key} className={`card conn ${c.connected ? "on" : ""}`}>
-            <div className="card-b">
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <div><b>{c.label}</b> <span className="tiny muted">{c.system}</span></div>
-                {c.connected ? <span className="pill p-ok dot">Connected</span> : <button className="secondary" disabled={!!busy} onClick={() => post({ key: c.key }, c.key)}>{busy === c.key ? <span className="spin" /> : null}Connect</button>}
-              </div>
-              <p className="small muted">{c.description}</p>
-              {c.note && <p className="small">{c.note}</p>}
-              {c.connected && <>
-                <div className="tiny muted">{c.counts.map((x) => `${x.n.toLocaleString()} ${x.label}`).join(" · ")}</div>
-                {c.examples.map((e) => (
-                  <button key={e.row_key} className="example" onClick={() => setOpen({ title: e.title, record: e.record })}>
-                    <b>{e.title}</b><span className="small muted">{e.subtitle}</span><span className="tiny mono faint">{e.source} · {e.row_key}</span>
-                  </button>
-                ))}
-              </>}
-            </div>
-          </section>
-        ))}
-      </div>
       {all && linked && (
         <section className="card linked">
-          <div className="card-b">
-            <p className="lead">
-              {linked.names.map((n, i) => <span key={n.system}>{i > 0 && (i === linked.names.length - 1 ? " and " : ", ")}<button className="link" onClick={() => openRecord(`${n.system} · ${n.name}`, n.source, n.row_key)}>{n.name}</button> in {n.system === "Stripe" ? "Stripe" : `the ${n.system}`}</span>)}
-              {" "}link to this agreement ({linked.agreement}).{linked.covers && <> It covers <button className="link" onClick={() => openRecord(linked.covers!.name, linked.covers!.source, linked.covers!.row_key)}>{linked.covers.name}</button> <span className="small muted">({linked.covers.detail})</span>.</>}
-            </p>
-            <p className="small muted">Different names, one customer. A similar label only suggests a candidate; only a signed record that grants authority lets the assistant read usage.</p>
-            <a className="btn btn-lg" href={nextHref}>Open buyer invoice →</a>
+          <div className="card-b stack">
+            <div className="tiny muted">Customer context graph</div>
+            {summary}
+            <div className="account-graph" aria-label="Source records linked to the signed agreement">
+              {linked.names.map(n => <button key={n.source} className="graph-node" onClick={() => openRecord(n.name,n.source,n.row_key)}><small>{n.system}</small><strong>{n.name}</strong><span>{n.row_key}</span></button>)}
+              <div className="graph-join">Linked by signed agreement <b>{linked.agreement}</b></div>
+              {linked.covers && <button className="graph-node coverage" onClick={() => openRecord(linked.covers!.name,linked.covers!.source,linked.covers!.row_key)}><small>Authorized operational scope</small><strong>{linked.covers.name}</strong><span>{linked.covers.detail}</span></button>}
+            </div>
+            <div className="row"><a className="btn btn-lg" href={nextHref}>Open collections worklist →</a></div>
           </div>
         </section>
       )}
+      <details className="disc">
+        <summary>{all ? "See why these match" : "Sources and example records"}</summary><div className="db">
+        {all && linked && <p className="small muted">Different names, one customer. A similar label only suggests a candidate; only a signed record that grants authority ({linked.agreement}) lets the assistant read usage.</p>}
+        <div className="conn-grid">
+          {connectors.map((c) => (
+            <section key={c.key} className={`card conn ${c.connected ? "on" : ""}`}>
+              <div className="card-b">
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <div><b>{c.label}</b> <span className="tiny muted">{c.system}</span></div>
+                  {c.connected ? <span className="pill p-ok dot">Connected</span> : <button className="secondary" disabled={!!busy} onClick={() => post({ key: c.key }, c.key)}>{busy === c.key ? <span className="spin" /> : null}Connect</button>}
+                </div>
+                <p className="small muted">{c.description}</p>
+                {c.note && <p className="small">{c.note}</p>}
+                {c.connected && <>
+                  <div className="tiny muted">{c.counts.map((x) => `${x.n.toLocaleString()} ${x.label}`).join(" · ")}</div>
+                  {c.examples.map((e) => (
+                    <button key={e.row_key} className="example" onClick={() => setOpen({ title: e.title, record: e.record })}>
+                      <b>{e.title}</b><span className="small muted">{e.subtitle}</span><span className="tiny mono faint">{e.source} · {e.row_key}</span>
+                    </button>
+                  ))}
+                </>}
+              </div>
+            </section>
+          ))}
+        </div>
+      </div></details>
       {open && (
         <div className="modal" role="dialog" aria-modal="true" aria-label={open.title} onClick={() => setOpen(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>

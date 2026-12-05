@@ -2,12 +2,17 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { audit, q } from "./db/pool";
-import { seedWorkspaceCase } from "./cases";
+import { PgStore } from "./db/pgStore";
+import { ScopedStore } from "./sources/store";
+import { fixtureInvoice } from "./engine/run";
+import { deterministicExtract } from "./engine/extract";
+import { resolveCommercialChain, resolveTenant } from "./engine/identity";
+import { caseEvents, seedWorkspaceCase } from "./cases";
 import { parseJsonl } from "./sources/csv";
 import { repoRoot } from "./sources/fileLoader";
 import { VENDORS, type Judge, type Vendor } from "./judges";
 
-export const STEPS = ["connect", "buyer", "ar", "learn", "compare"] as const;
+export const STEPS = ["connect", "collect", "buyer", "ar", "learn", "compare"] as const;
 export type Step = (typeof STEPS)[number];
 export const isStep = (s: unknown): s is Step => STEPS.includes(s as Step);
 
@@ -63,7 +68,7 @@ const inbox = (seller: string, ref: string): Connector => ({
 
 const RELAYDESK: Connector[] = [
   inbox("Relaydesk", "INV-NQ-11"),
-  { key: "stripe", label: "Stripe Billing", system: "Billing", sources: ["stripe.baseline"], description: "Issued invoices and metered usage.",
+  { key: "stripe", label: "Stripe Billing", system: "Billing", sources: ["stripe.baseline"], description: "Invoice events, customers and ERP metadata, subscription prices, meter totals, credits, retry dates, payment allocations and available customer cash. Inspect the bound sandbox invoice from Collections.",
     counts: async () => [{ label: "invoices", n: await count("stripe.baseline", "data->>'meter_name'='ticket_outcome'") }],
     examples: async () => { const r = await one("stripe.baseline", "INV-NQ-11"); return r ? [{ title: `${r.data.display_label} · ${r.row_key}`, subtitle: `${Number(r.data.quantity).toLocaleString()} recorded events × $${(Number(r.data.unit_amount_minor) / 100).toFixed(2)} · ${r.data.status}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },
   { key: "erp", label: "ERP receivables", system: "ERP", sources: ["erp.customer_master", "erp.invoices"], description: "Debtors, bill-to names and posted open items.",
@@ -137,16 +142,28 @@ export async function connect(ws: Workspace, keys: string[], actor: string) {
 }
 
 /** The names each system uses for the same customer, derived from the records (no prefabricated identity map). */
-export async function linkedNames(vendor: Vendor) {
+export async function linkedNames(vendor: Vendor, caseId?: string) {
   if (vendor === "relaydesk") {
     const inv = await one("stripe.baseline", "INV-NQ-11");
     const debtor = String((inv?.data.metadata as Record<string, unknown> | undefined)?.erp_debtor_id ?? "");
     const erp = await one("erp.customer_master", debtor);
     const agreement = String(erp?.data.signed_agreement ?? "");
     const crm = (await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='crm.opportunities' AND data->>'executed_order_form'=$1", [agreement]))[0];
-    const doc = await one("contracts.document", agreement);
-    const ents = [...new Set(String(doc?.data.text ?? "").match(/ENT-\d+/g) ?? [])];
-    const act = ents.length ? (await q<SrcRow>("SELECT source,row_key,data,record_version FROM src_rows WHERE source='provisioning.activations' AND data->>'entitlement' = ANY($1)", [ents]))[0] : undefined;
+    const raw = new PgStore();
+    const invoice = await fixtureInvoice(raw, "INV-NQ-11");
+    const store = new ScopedStore(raw,invoice.seller);
+    const now = new Date().toISOString();
+    const chain = await resolveCommercialChain(store,invoice,now);
+    let act: SrcRow | undefined;
+    if (chain.agreement) {
+      const extraction = await deterministicExtract({question:"",invoice,agreement:chain.agreement});
+      const identity = await resolveTenant(store,invoice,chain,extraction,caseId ? await caseEvents(caseId) : [],now);
+      if (identity.status === "verified" && identity.scope) {
+        const link = identity.links.find(l => l.key === identity.scope?.via);
+        const key = link?.key.replace(/^activation:/,"");
+        if (key) act = await one("provisioning.activations", key);
+      }
+    }
     return {
       agreement,
       names: [
@@ -178,5 +195,10 @@ export async function sourceRecord(ws: Workspace, source: string, rowKey: string
   const allowed = CONNECTORS[ws.vendor].filter((c) => ws.connections[c.key]).flatMap((c) => c.sources);
   if (!allowed.includes(source)) throw new Error("Connect this source first");
   if (source.startsWith("product.")) throw new Error("Product records are read only through a verified workspace in the investigation");
+  // This drawer exposes only the source keys used by this vendor’s verified
+  // overview. The investigation has its own evidence-scoped record readers.
+  const match = await linkedNames(ws.vendor, (await primaryCase(ws.id))?.id);
+  const visible = [...match.names, ...(match.covers ? [match.covers] : [])];
+  if (!visible.some(r => r.source === source && r.row_key === rowKey)) throw new Error("Record is outside this workspace’s customer match.");
   return one(source, rowKey);
 }

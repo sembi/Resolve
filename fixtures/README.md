@@ -1,4 +1,4 @@
-# Stripe Resolve simulation kit
+# Resolve simulation kit
 Start with HACKATHON-SCOPE.md. The fixtures include a US AI-agent vendor, a US linen-service vendor and a shared AR investigation workflow. Financial amounts with a _minor suffix are in cents. Periods use UTC. Dates, records, names, source code and invoices here are synthetic. The kit makes no network calls.
 
 ## Run a demo input

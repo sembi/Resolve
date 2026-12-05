@@ -13,6 +13,12 @@ const DONE = /\b(issued|posted|applied|approved|credited|processed|refunded|alre
 /** Cause vocabulary used to check that each count is attributed to the right cause. */
 const CAUSES = ["duplicat", "extra", "repeat", "already", "employee", "staff", "human", "agent", "autonom", "distinct", "unique", "eligible", "billable", "signed", "unsigned", "deliver", "scan", "missing", "excluded", "outside"];
 
+/** Sentences that state what the buyer owes, pays, or should be charged. */
+const PAYABLE = /\b(pay|pays|paying|owe|owes|owed|owing|due|payable|amount owed|correct amount|right amount|charged?|bill(?:ed)? for)\b/i;
+/** Words that make a payable sentence about the displayed figure rather than an assertion that it is owed. */
+const DISPLAYED = /\b(shows?|showed|shown|draft|original(?:ly)?|before|currently|still|listed|until|was|were)\b/i;
+const usdMinor = (minor: number) => String(minor / 100);
+
 const norm = (x: string) => String(Number(x.replace(/[$,]/g, "")));
 const sentences = (t: string) => t.split(/(?<=[.!?;])\s+|\n+/).map((s) => s.trim()).filter(Boolean);
 
@@ -73,8 +79,28 @@ export function checkReply(reply: string, facts: Fact[], context: string[] = [])
       }
       problems.push(`Number ${raw} is not in the verified facts`);
     }
-    if (creditPending && !creditDone && /\bcredit|reduction\b/i.test(s) && DONE.test(s) && !CONDITIONAL.test(s) && !/\b(should|may|might|can|to be)\b/i.test(s) && !/\b(not|n't|yet)\b/i.test(s.replace(/\balready\b/i, ""))) {
+    if (creditPending && !creditDone && /\bcredit|reduction\b/i.test(s) && DONE.test(s) && !CONDITIONAL.test(s) && !/\b(should|may|might|can|to be)\b/i.test(s) && !/(\bnot\b|n't\b|n’t\b|\byet\b)/i.test(s.replace(/\balready\b/i, ""))) {
       problems.push("Reply describes a pending credit as already done");
+    }
+  }
+
+  // Payable amounts must agree with the AR reconciliation (displayed vs supported vs applied).
+  const recon = facts.find((f) => f.recon)?.recon;
+  if (recon && recon.displayed_minor !== recon.supported_minor) {
+    const D = usdMinor(recon.displayed_minor), S = usdMinor(recon.supported_minor);
+    const has = (s: string, v: string) => (s.match(NUM) ?? []).some((x) => x.startsWith("$") && norm(x) === v);
+    const replyHasS = sentences(reply).some((s) => has(s, S));
+    for (const s of sentences(reply)) {
+      if (recon.state === "applied" && has(s, D) && /\b(shows|currently|now|still|is)\b/i.test(s) && !/\b(before|originally|original|showed|was|previously|used to)\b/i.test(s))
+        problems.push(`Describes the pre-${recon.draft ? "correction" : "credit"} amount ${"$"}${Number(D).toLocaleString()} as current`);
+      if (!PAYABLE.test(s)) continue;
+      const d = has(s, D), sup = has(s, S);
+      if (d && !sup && !CORRECTING.test(s)) {
+        if (recon.state === "applied" && !/\b(original(?:ly)?|before|was|were|showed)\b/i.test(s)) problems.push(`States ${"$"}${Number(D).toLocaleString()} as payable, but the ${recon.draft ? "draft has been corrected" : "credit has been posted"}; the supported amount is ${"$"}${Number(S).toLocaleString()}`);
+        else if (recon.state === "pending" && recon.draft && !DISPLAYED.test(s)) problems.push(`States the draft's ${"$"}${Number(D).toLocaleString()} as the amount to pay; the agreement supports ${"$"}${Number(S).toLocaleString()}`);
+        else if (recon.state === "pending" && !replyHasS && !DISPLAYED.test(s)) problems.push(`Gives ${"$"}${Number(D).toLocaleString()} as payable without the supported amount ${"$"}${Number(S).toLocaleString()}`);
+      }
+      if (sup && !d && recon.state === "pending" && !recon.draft && !CONDITIONAL.test(s) && !/\b(support\w*|agreement|covers?|records?|correct)\b/i.test(s)) problems.push(`States ${"$"}${Number(S).toLocaleString()} as due before the credit has posted`);
     }
   }
 

@@ -69,7 +69,9 @@ export const day = (v: string) => new Date(v).toLocaleDateString("en-US", { mont
 /** One plain status per conversation thread (inbox and case header). */
 export function threadStatus(status: string, outcome?: string): { label: string; tone: "info" | "ok" | "bad" | "warn" | "neutral" } {
   if (status === "resolved") return { label: "Paid", tone: "ok" };
-  if (status === "credit_issued" || status === "adjusted") return { label: "Credit posted", tone: "ok" };
+  if ((status === "adjusted" || status === "credit_issued") && outcome === "propose_draft_reduction") return { label: "Draft corrected", tone: "ok" };
+  if (status === "adjusted") return { label: "Credit posted (simulated)", tone: "ok" };
+  if (status === "credit_issued") return { label: "Credit posted", tone: "ok" };
   if (status === "identity_hold" || outcome === "identity_hold") return { label: "On hold", tone: "bad" };
   if (status === "evidence_hold") return { label: "Needs evidence", tone: "bad" };
   if (outcome === "propose_credit_note" || outcome === "propose_draft_reduction") return { label: "Needs your approval", tone: "info" };

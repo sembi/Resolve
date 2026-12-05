@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Action from "./Action";
 import Icon from "./Icon";
-import { Pill } from "./ui";
+import { Disclosure, Pill } from "./ui";
 import type { CaseResult } from "@/lib/engine/types";
 import { usd, when } from "@/lib/view";
 
@@ -37,9 +37,9 @@ export function basisRows(r: CaseResult) {
   }));
 }
 
-export default function DecisionCard({ caseId, r, revision, approvals, payments, live, kind, memorySaved, drawers }: {
+export default function DecisionCard({ caseId, r, revision, approvals, payments, live, kind, memorySaved, drawers, compact }: {
   caseId: string; r: CaseResult; revision: number; approvals: Approval[]; payments: Payment[]; live: boolean; kind: "thread" | "whatif";
-  memorySaved: boolean; drawers: ReactNode;
+  memorySaved: boolean; drawers: ReactNode; compact?: boolean;
 }) {
   const d = r.decision;
   const applied = approvals.filter((a) => a.status === "applied" || a.status === "simulated_applied");
@@ -55,8 +55,8 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
   const lastDetail = applied.at(-1)?.detail as { amount_remaining?: number; credit_note_number?: string } | null | undefined;
 
   const head = hold ? { t: "On hold · customer match not confirmed", tone: "bad" }
-    : applied.length ? { t: `${noun === "credit" ? "Credit posted" : "Reduction applied"} · ${usd(credit)}`, tone: "ok" }
-      : isProposal ? { t: `Needs your approval · ${usd(amount)} ${noun}`, tone: "info" }
+    : applied.length ? { t: `${noun === "credit" ? "Credit posted" : "Draft corrected"} · ${usd(credit)}`, tone: "ok" }
+      : isProposal ? { t: compact ? (noun === "credit" ? `Approve a ${usd(amount)} credit?` : `Approve a ${usd(amount)} reduction to the draft?`) : `Needs your approval · ${usd(amount)} ${noun}`, tone: "info" }
         : d.outcome === "evidence_hold" ? { t: "On hold · evidence needed", tone: "bad" }
           : { t: "No action needed", tone: "neutral" };
 
@@ -71,6 +71,22 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
           <>
             <p className="small">{r.identity.hold_reason}</p>
             <p className="small"><b>Next:</b> {r.identity.required_action}. Usage was not read and no credit can be approved.</p>
+          </>
+        ) : compact && isProposal && r.usage ? (
+          <>
+            <div className="dc-sum">
+              <div><span className="tiny muted">{noun === "credit" ? "Original invoice" : "Draft shows"}</span><b>{usd(d.original_minor)}</b></div>
+              <div><span className="tiny muted">{noun === "credit" ? (applied.length ? "After the credit" : "After posting") : (applied.length ? "Corrected draft" : "After correction")}</span><b>{usd(d.corrected_minor ?? d.original_minor - amount)}</b></div>
+            </div>
+            <ul className="dc-reasons">
+              {basisRows(r).filter((b) => b.kind === "minus").map((b) => <li key={b.label}>{Math.abs(b.value).toLocaleString()} {b.label.charAt(0).toLowerCase() + b.label.slice(1)}{b.amount ? <> · <b>{b.amount}</b></> : null}</li>)}
+            </ul>
+            <Disclosure summary="Full basis" hint={`${basisRows(r).length} rows`}>
+              <div className="basis">{basisRows(r).map((b) => (
+                <div key={b.label} className={`b-row ${b.kind}`}><span>{b.label}</span><span className="b-num">{b.value < 0 ? "−" : ""}{Math.abs(b.value).toLocaleString()}</span><span className="b-amt">{b.amount ?? ""}</span></div>))}
+              </div>
+              {line && <p className="small dc-line"><Icon name="shield" size={13} /> {line}</p>}
+            </Disclosure>
           </>
         ) : (
           <>
@@ -95,7 +111,7 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
             <div className="tiny muted">{d.simulated ? "Simulated. Nothing is sent to Stripe." : "One credit note on the metered line. Approving twice never creates a second credit."}</div>
           </div>
         )}
-        {isProposal && !applied.length && live && !sandboxReady && <div className="status-line"><Pill tone="warn" dot>Not available</Pill> The Stripe sandbox invoice for this thread is not open{r.invoice.origin !== "stripe_live" ? " or not prepared yet" : ""}. Prepare it in presenter tools.</div>}
+        {isProposal && !applied.length && live && !sandboxReady && <div className="status-line"><Pill tone="warn" dot>Not available</Pill> {compact ? "Your private Stripe test invoice is not attached yet (see the status above)." : <>The Stripe sandbox invoice for this thread is not open{r.invoice.origin !== "stripe_live" ? " or not prepared yet" : ""}. Prepare it in presenter tools.</>}</div>}
 
         {(applied.length > 0 || payments.length > 0) && <ul className="dc-events">
           {applied.map((a) => <li key={a.revision} className="ok"><b>{a.status === "simulated_applied" ? `${noun === "credit" ? "Credit" : "Reduction"} recorded (simulated)` : "Credit note posted"}</b> · {usd(Number(a.amount_minor))}{a.credit_note_id && <> · <span className="mono">{lastDetail?.credit_note_number ?? a.credit_note_id}</span></>}<div className="tiny muted">approved by {a.approved_by} · {when(a.approved_at)}</div></li>)}

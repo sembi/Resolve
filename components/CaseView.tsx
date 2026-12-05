@@ -63,7 +63,7 @@ function SourceRecords({ r }: { r: CaseResult }) {
 }
 
 /** One case: conversation, decision card and evidence drawers. Shared by the operator analyst page and a judge's AR step. */
-export default async function CaseView({ id, back, extra }: { id: string; back: { href: string; label: string }; extra?: ReactNode }) {
+export default async function CaseView({ id, back, extra, decisionFirst }: { id: string; back: { href: string; label: string }; extra?: ReactNode; decisionFirst?: boolean }) {
   const c = await getCase(id);
   if (!c) notFound();
   const [latest, events, approvals, messages, turns] = await Promise.all([latestResult(id), caseEvents(id), approvalsFor(id), messagesFor(id), turnsFor(id)]);
@@ -112,7 +112,33 @@ export default async function CaseView({ id, back, extra }: { id: string; back: 
       </div>
       {c.kind === "whatif" && <div className="status-line"><Pill tone="sim" dot>Isolated</Pill> What-if copy of the real thread · memory: {c.memory_mode ?? "use"} · no Stripe writes · not counted in the inbox.</div>}
 
-      <div className="ws-grid">
+      {decisionFirst ? (() => {
+        const lastQ = [...messages].reverse().find((m) => m.role === "buyer");
+        const lastA = lastQ ? messages.find((m) => m.id > lastQ.id && m.role === "assistant") : undefined;
+        return (
+          <div className="stack">
+            {extra}
+            {r && latest ? (
+              <DecisionCard caseId={id} r={r} revision={latest.revision} approvals={approvals} payments={payments} live={live} kind={c.kind} memorySaved={memorySaved} compact
+                drawers={<>
+                  <Drawer label="See source records" icon="file" title="Which customer records belong to this bill?"><SourceRecords r={r} /></Drawer>
+                  <Drawer label="View decision history" icon="clock" title="Decision history">{history}</Drawer>
+                </>} />
+            ) : <section className="card"><div className="card-b"><p className="muted">Nothing to decide yet. The investigation starts when the customer asks a question.</p></div></section>}
+            {lastQ && <section className="card"><div className="card-b stack">
+              <div className="tiny muted">Latest question from {customer}</div>
+              <blockquote className="lquote">{lastQ.body}</blockquote>
+              {lastA && <><div className="tiny muted">Assistant&rsquo;s reply</div><p className="small">{lastA.body}</p></>}
+            </div></section>}
+            <Disclosure summary={`Full conversation (${messages.filter((m) => m.visibility === "buyer").length} messages)`}>
+              <Thread messages={messages} turns={turns} seller={c.seller} customer={customer} view="analyst" />
+              <Disclosure summary={<span className="small"><Icon name="chat" size={13} /> Reply as the billing team</span>}>
+                <ReplyBox caseId={id} subject="" body="" />
+              </Disclosure>
+            </Disclosure>
+          </div>
+        );
+      })() : <div className="ws-grid">
         <section className="card">
           <div className="card-h"><div><h2>Conversation</h2><p>Exactly what {customer} sees, plus how each answer was produced.</p></div></div>
           <div className="card-b">
@@ -133,7 +159,7 @@ export default async function CaseView({ id, back, extra }: { id: string; back: 
           ) : <section className="card"><div className="card-b"><p className="muted">Nothing to decide yet. The investigation starts when the customer asks a question.</p></div></section>}
           {r && <p className="tiny faint" style={{ padding: "0 4px" }}>Revision {latest!.revision} · computed {when(r.computed_at)}{inv && <> · service period {day(inv.period_start)}</>}</p>}
         </div>
-      </div>
+      </div>}
     </>
   );
 }

@@ -1,4 +1,6 @@
 import { notFound, redirect } from "next/navigation";
+import Worklist from "@/components/collections/Worklist";
+import { fulfillPack } from "@/lib/collections/billing";
 import TopBar from "@/components/judge/TopBar";
 import Connect, { type ConnectorView } from "@/components/judge/Connect";
 import WhyThisAnswer from "@/components/judge/WhyThisAnswer";
@@ -10,16 +12,16 @@ import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
 import { CONNECTORS, ensureWorkspace, isStep, linkedNames, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
 import { turnsFor } from "@/lib/assistant/turn";
 import { getCase, latestResult } from "@/lib/cases";
-import { poolSummary } from "@/lib/stripe/pool";
+import { sandboxAvailable } from "@/lib/stripe/pool";
 import { q } from "@/lib/db/pool";
 import { findings } from "@/lib/experiment";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const STEP_LABEL: Record<Step, string> = { connect: "Connect sources", buyer: "Buyer invoice", ar: "Review as AR", learn: "Learning", compare: "Compare models" };
+const STEP_LABEL: Record<Step, string> = { connect: "Context graph", collect: "Collections", buyer: "Buyer invoice", ar: "Review as AR", learn: "Reviewed context", compare: "Compare models" };
 
-export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string }> }) {
+export default async function Workspace({ params, searchParams }: { params: Promise<{ vendor: string }>; searchParams: Promise<{ step?: string; purchase?: string }> }) {
   const { vendor } = await params;
   if (!isVendor(vendor)) notFound();
   const judge = await currentJudge().catch(() => null);
@@ -34,15 +36,22 @@ export default async function Workspace({ params, searchParams }: { params: Prom
 
   let body: React.ReactNode = null;
   if (step === "connect") {
-    const pool = vendor === "relaydesk" ? await poolSummary() : null;
+    const avail = vendor === "relaydesk" ? await sandboxAvailable().catch(() => ({ ok: false })) : null;
     const views: ConnectorView[] = await Promise.all(CONNECTORS[vendor].map(async (c) => {
       const connected = !!ws.connections[c.key];
       const note = c.key === "stripe" && vendor === "relaydesk"
-        ? (pc.stripe_binding ? "Stripe sandbox: a real test-mode invoice is bound to your conversation." : pool?.stripe_configured ? `Stripe sandbox: ${pool.ready} prepared invoice${pool.ready === 1 ? "" : "s"} available; one is reserved for you when you open AR. The records below are the fixture copy.` : "Stripe sandbox: not configured on this deployment, so the bill is simulated.")
+        ? (pc.stripe_binding ? "Stripe sandbox: your own test-mode invoice is attached to this conversation." : pc.mode !== "live" ? "Sample data for this run: card payment is unavailable." : avail?.ok ? "Stripe sandbox: your private test invoice is reserved or being prepared; it is attached when you review as AR. The records below are the fixture copy." : "Practice the correction with sample data. Card payment is unavailable for this run.")
         : undefined;
       return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: connected && c.counts ? await c.counts() : [], examples: connected ? await c.examples() : [] };
     }));
-    body = <Connect vendor={vendor} connectors={views} linked={await linkedNames(vendor)} nextHref={`/w/${vendor}?step=buyer`} />;
+    body = <Connect vendor={vendor} connectors={views} linked={views.every(v => v.connected) ? await linkedNames(vendor,pc.id) : null} nextHref={`/w/${vendor}?step=collect`} />;
+  } else if (step === "collect") {
+    let message: string | undefined;
+    if (sp.purchase) {
+      try { await fulfillPack(sp.purchase, ws.id); message = "Stripe verified the pack purchase. Your credits are available."; }
+      catch { message = "Purchase could not yet be verified. Refresh to check again."; }
+    }
+    body = <Worklist ws={ws} caseId={pc.id} token={pc.token} purchaseMessage={message} />;
   } else if (step === "buyer") {
     const turns = await turnsFor(pc.id);
     const rep = await q<{ turn: string; n: string }>("SELECT detail->>'turn' turn, count(*) n FROM audit_log WHERE case_id=$1 AND action='assistant_replay' GROUP BY 1", [pc.id]);
@@ -61,7 +70,7 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   } else if (step === "ar") {
     const c = await getCase(pc.id);
     const latest = await latestResult(pc.id);
-    body = <CaseView id={pc.id} back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
+    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=collect`, label: "Collections worklist" }}
       extra={<>
         <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
         {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (

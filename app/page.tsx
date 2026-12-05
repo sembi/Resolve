@@ -12,13 +12,13 @@ export default async function Landing() {
   return (
     <div className="landing">
       <div className="landing-copy">
-        <div className="brand big"><span className="brand-mark"><Icon name="shield" size={18} /></span><span>Resolve<small>for Stripe Billing</small></span></div>
-        <h1>Let your billing agent investigate the dispute. Your AR team approves the correction.</h1>
-        <p className="lead">You play both sides of one conversation. A buyer questions a usage bill; the vendor&rsquo;s billing assistant answers from the signed contract and the recorded usage; you approve the correction as AR and watch Stripe respond.</p>
+        <div className="brand big"><span className="brand-mark"><Icon name="shield" size={18} /></span><span>Resolve<small>Accounts receivable</small></span></div>
+        <h1>Collect more invoices with the same AR team.</h1>
+        <p className="lead">Resolve watches open invoices, follows up when payment is due, and investigates when a buyer questions a charge. Your team approves credits and cash allocations.</p>
         <ul className="ticks small">
-          <li>Simulated source connections with sample records</li>
-          <li>A real Stripe sandbox invoice, credit note and test payment where available</li>
-          <li>Answers grounded in records you can open</li>
+          <li>See which accounts need action today</li>
+          <li>Trace each charge to its agreement and work records</li>
+          <li>Buy investigations through Stripe test Checkout</li>
         </ul>
       </div>
       <AuthForm needsCode={!!(process.env.JUDGE_SIGNUP_CODE ?? "").trim()} />

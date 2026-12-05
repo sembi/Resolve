@@ -1,13 +1,10 @@
-# Stripe Resolve
+# Resolve
 
-**Resolve more usage-billing disputes with the same AR team.** When a buyer questions a bill, Resolve connects the charge to the right legal customer, the signed agreement and the work actually delivered. An AR analyst reviews one investigation, approves any correction and gives the buyer an explanation they can verify.
+Collect more invoices with the same AR team. Resolve is an independent collections agent. It watches invoices, honors buyer promises, investigates charges and follows cash until it is allocated.
 
-- **Showcase 1 — Relaydesk (live Stripe sandbox):** issued, unpaid metered invoice INV-NQ-11 for 6,000 outcomes × $2. Resolve traces Stripe → ERP AR-1844 → executed OF-NQ (§5 ENT-914/SL-44) → provisioning ACT-801 → workspace `wk_7f31`, excludes the Irish sister workspace, and counts 6,000 emissions → 5,700 distinct tickets → 4,800 autonomous resolutions. One approved $2,400 line-item credit note; buyer pays $9,600 by test card; signed webhook verifies payment.
-- **Showcase 2 — Tideway Linen (simulated draft):** LIN-884 → PO HL-802 → MSA-208 Schedule 4 → site P-17 → dispatch D-038. 120 scans → 116 movements → 108 signed clean deliveries → $2,700 (−$300). No product or code adapters exist for this seller.
+Relaydesk buys investigations from Resolve through test Checkout. North Quay pays its separate invoice to Relaydesk. Judges can inspect the context graph, reuse an Operations-reviewed finding on a new case, and compare model replies against the same evidence.
 
-- **Self-guided judge demo:** each judge creates an account and gets a private workspace per vendor. The steps are: connect simulated sources; ask as the buyer; approve as AR against their own sandbox invoice (or a labelled simulated path); a learning experiment (case A → Operations finding → case B with reviewed context off vs on); and *Compare this answer* across two models, next to a human-labelled recorded evaluation.
-
-See **[DEPLOY.md](DEPLOY.md)** for Vercel setup, the `/presenter` walkthrough, the smoke test and a three-minute demo script.
+See [Hackathon scope and judge route](HACKATHON-SCOPE.md) and [Deployment](DEPLOY.md).
 
 ## Architecture
 | Layer | Where |

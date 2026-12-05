@@ -19,6 +19,21 @@ export interface PlanInput {
 
 const TICKET = /\b([A-Z]{2,5}-\d{3,7})\b/;
 
+/** Questions about how much to pay, owe or be charged. */
+const AMOUNT_Q = /\b(how much|owe|owed|pay|paying|payable|amount|total|cost|charged?|bill(?:ed)? for|balance|due)\b/i;
+
+/**
+ * Deterministic plan augmentation: an amount question always reads the verified usage count and the current bill
+ * state (both come from usage_summary), whatever the planner chose, so the answer can state the supported amount and not only the displayed one.
+ */
+export function ensureAmountEvidence(question: string, reqs: EvidenceRequest[]): EvidenceRequest[] {
+  if (!AMOUNT_Q.test(question)) return reqs;
+  const out = [...reqs];
+  // usage_summary carries the verified count, its dollar amount and the current bill state (pending/applied/paid).
+  if (!out.some((r) => r.kind === "usage_summary")) out.unshift({ kind: "usage_summary" });
+  return out.slice(0, 4);
+}
+
 /** Deterministic planner used when the model is unavailable. Same menu, same validation. */
 export function templatePlan(p: PlanInput, error?: string): Plan {
   const q = p.question.toLowerCase();
@@ -43,7 +58,7 @@ export function templatePlan(p: PlanInput, error?: string): Plan {
   } else {
     reqs.push({ kind: "usage_summary" }, { kind: "contract_clause", clause: "§3" });
   }
-  return { by: "template", intent, clarifying_question: null, evidence_requests: reqs, error };
+  return { by: "template", intent, clarifying_question: null, evidence_requests: ensureAmountEvidence(p.question, reqs), error };
 }
 
 const PlanSchema = z.object({
@@ -105,7 +120,10 @@ export async function planTurn(p: PlanInput): Promise<Plan> {
         default: return { kind: r.kind };
       }
     });
-    return { by: "openai", model: res.model ?? model, intent: d.intent, clarifying_question: d.clarifying_question || null, evidence_requests: reqs };
+    const plan = { by: "openai" as const, model: res.model ?? model, intent: d.intent, clarifying_question: d.clarifying_question || null, evidence_requests: ensureAmountEvidence(p.question, reqs) };
+    // A clarifying question is kept only when nothing was planned; an amount question always gets its reads.
+    if (plan.evidence_requests.length && !reqs.length) plan.clarifying_question = null;
+    return plan;
   } catch (e) {
     return templatePlan(p, `Model planning failed: ${(e as Error).message.slice(0, 160)}`);
   }

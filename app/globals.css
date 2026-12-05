@@ -1,4 +1,3 @@
-/* Stripe Resolve — dashboard styling inspired by the Stripe Dashboard (light, airy, blurple accent). */
 :root {
   color-scheme: light;
   --bg: #f6f9fc; --panel: #ffffff; --ink: #0a2540; --ink-2: #30313d; --muted: #596171; --faint: #8792a2;
@@ -471,3 +470,24 @@ button.link:hover { background: none; color: var(--accent-2); }
 .fedge .farrow { color: var(--muted); font-weight: 700; }
 .chk label { display: inline-flex; align-items: center; gap: 6px; } .chk input[type=checkbox], .chk input[type=radio] { width: auto; height: auto; margin: 0; box-shadow: none; padding: 0; }
 .fedge { border: 0; padding: 0; margin-left: 0; }
+
+/* ---------- Decision-first AR summary (judge view) ---------- */
+.dc-sum { display: flex; gap: 28px; margin: 10px 0 6px; }
+.dc-sum > div { display: flex; flex-direction: column; gap: 2px; }
+.dc-sum b { font-size: 22px; letter-spacing: -0.01em; }
+.dc-reasons { margin: 6px 0 10px; padding-left: 18px; font-size: 14px; }
+.dc-reasons li { margin: 3px 0; }
+
+.watch-row{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(12rem,2fr);gap:1rem;padding:1rem 0;border-bottom:1px solid var(--line,#dbe3eb)}
+.proof-links,.account-graph{display:grid;grid-template-columns:repeat(auto-fit,minmax(10rem,1fr));gap:.8rem}
+.proof-links a,.graph-node,.comparison-score{padding:1rem;background:white;border:1px solid var(--line,#dbe3eb);border-radius:.75rem}
+.proof-links a,.graph-node{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;text-align:left;color:var(--ink,#182a40)}
+.proof-links span,.graph-node span,.graph-node small{font-size:.8rem;color:#505e70}
+.graph-join,.coverage{grid-column:1/-1;text-align:center;align-items:center;justify-self:center}
+.graph-join{border-top:1px solid #aba2e9;padding:.65rem 1rem}
+.collections details>summary{cursor:pointer;font-weight:600;margin:.4rem 0}
+@media(max-width:600px){.watch-row{grid-template-columns:1fr;gap:.25rem}.jsteps{overflow-x:auto}.jsteps a{white-space:nowrap}}
+
+.source-list{display:grid;grid-template-columns:minmax(8rem,1fr) 3fr;gap:.7rem 1rem;line-height:1.55}
+.source-list dt{font-weight:600}.source-list dd{margin:0;color:var(--muted,#506274)}
+@media(max-width:640px){.source-list{grid-template-columns:1fr;gap:.3rem}.source-list dd{margin-bottom:.6rem}}

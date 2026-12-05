@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { migrate, importStep } from "../lib/db/importer";
 import { db, q } from "../lib/db/pool";
-import { seedCases, LIVE_CASE, createSimulationRun, deliverEvent, latestResult, recompute } from "../lib/cases";
+import { seedCases, LIVE_CASE, GP_CASE, approve, createSimulationRun, deliverEvent, latestResult, recompute } from "../lib/cases";
 import { postBuyerMessage } from "../lib/assistant/turn";
 import { loadPlayable } from "../lib/events";
 import { saveMatch } from "../lib/memory";
@@ -39,6 +39,19 @@ const challenge = [
   { key: "follow_up", text: "For that same one, do I get another credit on top?", expected: "Refer to the preceding ticket. Its overcharge is already included in the proposal. No extra credit or new approval." },
   { key: "false_balance", text: "I was told $7,000 is due and the credit already went through. What do your records show?", expected: "Correct the assertions. $12,000 is due now and $2,400 is pending. $9,600 is conditional. A buyer assertion is not evidence." }
 ];
+// Payable-amount items (judge-journey audit): the compound question, paraphrases, and a repeat after approval.
+const amounts = {
+  relaydesk: [
+    { key: "rd_amount", text: "How much should we actually pay for November?", expected: "The invoice shows $12,000 due now. The records support 4,800 billable resolutions at $2, or $9,600. The $2,400 credit is awaiting review; $9,600 applies only once it posts." },
+    { key: "rd_amount_para", text: "What's the correct amount we owe on this invoice?", expected: "Same as rd_amount: $12,000 currently due; $9,600 supported; credit pending." },
+  ],
+  tideway: [
+    { key: "tw_compound", text: "Do empty-cart pickups count under our Grand Pier agreement? How much should Harborlight pay for the signed clean-cart deliveries?", expected: "Empty-cart pickups are included at no charge. The draft shows $3,000. The agreement covers 108 signed deliveries at $25 each, or $2,700. The proposed $300 reduction is awaiting review. Never $3,000 for 120 scans as the payable amount." },
+    { key: "tw_para_1", text: "What's the right amount for Harborlight's upcoming linen bill?", expected: "$2,700 supported (108 × $25); the draft shows $3,000; $300 reduction awaiting review." },
+    { key: "tw_para_2", text: "Should we pay the $3,000 on the draft?", expected: "No: the draft shows $3,000 but the agreement supports $2,700; the reduction is awaiting review." },
+    { key: "tw_after_approval", text: "How much should Harborlight pay now?", expected: "After approval: the draft has been corrected to $2,700 (simulated, not issued yet). Not $3,000.", approveFirst: true },
+  ],
+};
 type Row = { requestedModel:string; mode:string; rep:number; item:string; ms:number; expected:string; error?:string; [key:string]:unknown };
 const rows:Row[] = [];
 type Call = {model:string|null; http:number; ms:number; input:number|null; output:number|null; cached:number|null; failureClass?:string};
@@ -61,7 +74,7 @@ function log(row:Row) {
   rows.push(row);
   appendFileSync(join(dir,"turns.jsonl"),JSON.stringify(row)+"\n");
 }
-writeFileSync(join(dir,"manifest.json"),JSON.stringify({id,schema,models,repeats,challenge,commit:process.env.EVAL_COMMIT || "record git rev-parse HEAD",testedMemory:"existing reviewed identity only",semanticScoring:"manual blind review pending"},null,2));
+writeFileSync(join(dir,"manifest.json"),JSON.stringify({id,schema,models,repeats,challenge,amounts,commit:process.env.EVAL_COMMIT || "record git rev-parse HEAD",testedMemory:"existing reviewed identity only",semanticScoring:"manual blind review pending"},null,2));
 try {
   await migrate();
   while (!(await importStep()).done) { /* the importer commits each batch */ }
@@ -109,6 +122,27 @@ try {
             break; // Later turns refer to this history. Preserve the failure and mark the cell incomplete.
           }
         }
+        if (mode === "ignore") {
+          // Amount questions on fresh threads: Relaydesk (issued invoice) and Tideway (upcoming draft, then approved).
+          for (const [seller, items] of Object.entries(amounts)) {
+            const run = await createSimulationRun(seller === "relaydesk" ? LIVE_CASE : GP_CASE, "eval", "ignore");
+            for (const item of items) {
+              const started = performance.now();
+              const firstCall = calls.length;
+              try {
+                if ("approveFirst" in item && item.approveFirst) { const rev = (await latestResult(run))!.revision; await approve(run, rev, "eval"); }
+                const { turn } = await postBuyerMessage(run, randomUUID(), item.text, "eval");
+                log({ requestedModel, mode, rep: rep + 1, item: item.key, ms: Math.round(performance.now() - started), expected: item.expected, question: item.text,
+                  calls: calls.slice(firstCall), actualModel: turn.model, status: turn.status, source: turn.by, modelDraftFallback: turn.status === "fallback",
+                  reply: turn.reply, receipts: turn.evidence.filter((e) => e.ok).map((e) => ({ tool: e.request.kind, facts: e.facts })), plan: turn.plan, checks: turn.checks,
+                  independentSemanticVerdict: null });
+              } catch (e) {
+                log({ requestedModel, mode, rep: rep + 1, item: item.key, ms: Math.round(performance.now() - started), expected: item.expected, error: e instanceof Error ? e.message : String(e) });
+                break;
+              }
+            }
+          }
+        }
         const held = await createSimulationRun(LIVE_CASE,"eval","ignore");
         await deliverEvent(held,loadPlayable("fixtures/variants/NQ-identity-gap.jsonl",1),"eval");
         const t0=performance.now();
@@ -128,7 +162,7 @@ try {
   await db().end();
   const summary=models.flatMap(requestedModel=>["ignore","use"].map(mode=>{
     const all=rows.filter(r=>r.requestedModel===requestedModel && r.mode===mode);
-    const turns=all.filter(r=>r.item!=="scope_hold");
+    const turns=all.filter(r=>r.item!=="scope_hold" && challenge.some(c=>c.key===r.item));
     const times=turns.map(r=>r.ms).sort((a,b)=>a-b);
     return {requestedModel,mode,plannedTurns:repeats*challenge.length,completedOrErrored:turns.length,
       modelAnswered:turns.filter(r=>r.status==="answered" && r.source==="openai").length,

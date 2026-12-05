@@ -1,5 +1,5 @@
-# Build Stripe Resolve for the Make It Count hackathon
-Act as my implementation partner. Build the app described in HACKATHON-SCOPE.md in this repository, then help deploy and verify it on Vercel. The headline is “Resolve more usage-billing disputes with the same AR team.” Work in the Claude Code web cloud session connected to this GitHub repository. Use the OpenAI API from the server for the product's AI capabilities.
+# Build Resolve for the Make It Count hackathon
+Act as my implementation partner. Build the app described in HACKATHON-SCOPE.md in this repository, then help deploy and verify it on Vercel. The headline is “Collect more invoices with the same AR team.” The product and walkthrough are defined in HACKATHON-SCOPE.md. The implementation details below apply to the investigation flow. Work in the Claude Code web cloud session connected to this GitHub repository. Use the OpenAI API from the server for the product's AI capabilities.
 
 ## Inputs and precedence
 1. Read HACKATHON-SCOPE.md (the product and acceptance criteria) and fixtures/README.md (the source inventory). The kit contains synthetic local source extracts, a read-only SQLite file and an input replay tool. Preserve the raw fixture files. Use them as records for independent adapters.
