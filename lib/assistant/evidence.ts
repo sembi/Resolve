@@ -155,7 +155,7 @@ export async function executeEvidence(reqs: EvidenceRequest[], ctx: EvidenceCont
             { id: fid(), text: `Together the extra events (${usd(extra * price)}) and the employee-closed tickets (${usd(human * price)}) come to ${usd((extra + human) * price)}.`, source: "computed from the counts above" },
           );
         } else {
-          for (const f of r.usage.funnel) facts.push({ id: fid(), text: `${f.label}: ${Math.abs(f.value).toLocaleString()}.`, source: src });
+          for (const f of r.usage.funnel) facts.push({ id: fid(), text: `${f.label.replace(/Billing scans at D-\d+/, "Billing scans at your contracted site")}: ${Math.abs(f.value).toLocaleString()}.`, source: src });
           facts.push({ id: fid(), text: `${r.usage.billable_units.toLocaleString()} × ${usd(price)} = ${usd(r.usage.billable_units * price)}.`, source: "computed from the counts above" });
         }
         facts.push(...moneyFacts(ctx, "M"));

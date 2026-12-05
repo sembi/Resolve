@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { aiConfigured, openai } from "../ai";
 import { env } from "../env";
-import { audit, q } from "../db/pool";
+import { audit, q, tx } from "../db/pool";
 import { PgStore } from "../db/pgStore";
-import { approvalsFor, caseEvents, deliverEvent, getCase, latestResult, messagesFor, paymentsFor } from "../cases";
+import {missingEvidence} from "../collections/connections";
+import {usd} from "../engine/text";
+import { invoiceFor, approvalsFor, caseEvents, deliverEvent, getCase, latestResult, messagesFor, paymentsFor } from "../cases";
 import { baseFacts, executeEvidence, type EvidenceContext } from "./evidence";
 import { checkReply } from "./guard";
 import { planTurn, PLANNER_SYSTEM } from "./planner";
@@ -179,6 +181,29 @@ export async function postBuyerMessage(caseId: string, clientMsgId: string, body
     const t = (await turnFor(dup.id)) ?? (await runTurn(caseId, dup.id));
     await audit(caseId, actor, "assistant_replay", { turn: t.id, client_msg_id: clientMsgId });
     return { duplicate: true, turn: t };
+  }
+  const c = await getCase(caseId);
+  if (c.workspace_id) {
+    const [ws]=await q<{vendor:string;connections:Record<string,string>}>("SELECT vendor,connections FROM workspaces WHERE id=$1",[c.workspace_id]);
+    if(!ws.connections.stripe)throw Error("Connect a billing source before opening this invoice.");
+    if(missingEvidence(ws.vendor,ws.connections).length) {
+      // Answer from the invoice without opening a billable investigation or reading any operational source.
+      const {inv}=await invoiceFor(c,await PgStore.forWorkspace(c.workspace_id));
+      const shown=inv.stripe?.number ?? inv.invoice_ref;
+      const reply=(inv.kind==="reviewable_usage_draft"?"The draft":"Invoice "+shown)+" lists "+inv.quantity.toLocaleString()+" units at "+usd(inv.unit_amount_minor)+" each. The displayed line total is "+usd(inv.line_amount_minor)+". The billing team needs supporting records to verify which work qualified.";
+      const plan={by:"template",intent:"invoice_status",evidence_requests:[],clarifying_question:null};
+      const evidence=[{request:{kind:"invoice_status"},ok:true,activity:"Read the invoice only",facts:[{id:"I1",text:reply,source:inv.stripe?"stripe.invoice:"+inv.stripe.invoice_id:"stripe.baseline:"+inv.invoice_ref}]}];
+      return tx(async cl=>{
+        await cl.query("SELECT id FROM cases WHERE id=$1 FOR UPDATE",[caseId]);
+        const prior=await cl.query<TurnRecord>("SELECT t.* FROM assistant_turns t JOIN messages m ON m.id=t.buyer_message_id WHERE m.case_id=$1 AND m.client_msg_id=$2",[caseId,clientMsgId]);
+        if(prior.rows[0])return {duplicate:true,turn:prior.rows[0]};
+        const msg=await cl.query("INSERT INTO messages(case_id,role,body,client_msg_id) VALUES($1,'buyer',$2,$3) RETURNING id",[caseId,text,clientMsgId]);
+        const answer=await cl.query<TurnRecord>("INSERT INTO assistant_turns(case_id,buyer_message_id,by,status,question,plan,evidence,reply,checks) VALUES($1,$2,'template','needs_review',$3,$4,$5,$6,$7) RETURNING *",[caseId,msg.rows[0].id,text,JSON.stringify(plan),JSON.stringify(evidence),reply,JSON.stringify({passed:true,problems:[],cited:["I1"],notes:["Invoice-only response. No usage read."]})]);
+        const turn=answer.rows[0];
+        await cl.query("INSERT INTO messages(case_id,role,body,turn_id,visibility,meta) VALUES($1,'assistant',$2,$3,'buyer',$4)",[caseId,reply,turn.id,JSON.stringify({by:"template",status:"needs_review",activity:["Read the invoice only"]})]);
+        return {duplicate:false,turn};
+      });
+    }
   }
   const latest = await latestResult(caseId);
   if (!latest?.result.question) {

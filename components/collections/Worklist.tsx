@@ -66,7 +66,7 @@ export default async function Worklist({
   const correction = [...approvals]
     .reverse()
     .find((a) => ["applied", "simulated_applied"].includes(a.status));
-  const previousTurn = connected && !missing.length ? (await turnsFor(caseId)).filter(t=>t.reply).at(-1):undefined;
+  const previousTurn = connected ? (await turnsFor(caseId)).filter(t=>t.reply).at(-1):undefined;
   const storedPair=previousTurn?(await listComparisons(caseId)).find(c=>c.kind==="context" && Number(c.buyer_message_id)===Number(previousTurn.buyer_message_id) && c.status==="done"):undefined;
   const title =
     c.status === "resolved"
@@ -261,7 +261,7 @@ export default async function Worklist({
                   ? "North Quay can ask whether employee-closed tickets belong on its bill. A question pauses collection while Resolve checks the evidence."
                   : "Harborlight can check which linen deliveries are billable before the draft is issued.")}
             </p>
-            {!missing.length ? <QuestionLab caseId={caseId} token={token} vendor={ws.vendor} buyer={vendor.buyer} prior={previousTurn?{id:Number(previousTurn.id),question:previousTurn.question,reply:previousTurn.reply!,status:previousTurn.status,by:previousTurn.by}:undefined} pair={storedPair?.arms??[]}/> : <p><a href={link("connect")}>Connect supporting records</a> to investigate this invoice. Needed: {missing.join(", ")}.</p>}
+            {<QuestionLab complete={!missing.length} caseId={caseId} token={token} vendor={ws.vendor} buyer={vendor.buyer} prior={previousTurn?{id:Number(previousTurn.id),question:previousTurn.question,reply:previousTurn.reply!,status:previousTurn.status,by:previousTurn.by}:undefined} pair={storedPair?.arms??[]}/>} {missing.length>0 && <p><a href={link("connect")}>Connect supporting records</a> to verify the work behind the invoice. Needed: {missing.join(", ")}.</p>}
             {samples && (
               <details>
                 <summary>Incoming buyer messages</summary>

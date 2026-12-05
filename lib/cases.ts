@@ -118,7 +118,7 @@ export async function messagesFor(id: string) {
   return q<MessageRow>("SELECT * FROM messages WHERE case_id=$1 ORDER BY id", [id]);
 }
 
-async function invoiceFor(c: CaseRow, raw: PgStore): Promise<{ inv: InvoiceSnapshot; note?: string }> {
+export async function invoiceFor(c: CaseRow, raw: PgStore): Promise<{ inv: InvoiceSnapshot; note?: string }> {
   if (c.mode === "live") {
     const bound = await boundInvoice(c.id);
     if (bound && (stripeKeyKind() === "secret_test" || stripeKeyKind() === "restricted_test")) return { inv: await liveInvoiceSnapshot(raw, c.id) };

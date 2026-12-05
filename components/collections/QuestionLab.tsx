@@ -29,6 +29,7 @@ export default function QuestionLab({
   token,
   vendor,
   buyer,
+  complete,
   prior,
   pair,
 }: {
@@ -36,6 +37,7 @@ export default function QuestionLab({
   token: string;
   vendor: string;
   buyer: string;
+  complete: boolean;
   prior?: Answer;
   pair: Arm[];
 }) {
@@ -135,7 +137,7 @@ export default function QuestionLab({
           >
             Suggest a question
           </button>
-          {vendor === "relaydesk" && (
+          {complete && vendor === "relaydesk" && (
             <button
               type="button"
               className="secondary"
