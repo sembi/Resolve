@@ -41,8 +41,8 @@ export async function setStep(wsId: string, step: Step) {
 }
 
 export async function primaryCase(wsId: string) {
-  return (await q<{ id: string; token: string; mode: string; stripe_binding: unknown }>(
-    "SELECT c.id, c.mode, c.stripe_binding, (SELECT token FROM buyer_links b WHERE b.case_id=c.id LIMIT 1) token FROM cases c WHERE c.workspace_id=$1 AND c.kind='thread' AND c.thread_role='primary' AND c.archived_at IS NULL ORDER BY c.created_at LIMIT 1", [wsId]))[0];
+  return (await q<{ id: string; token: string; mode: string; status: string; stripe_binding: unknown }>(
+    "SELECT c.id, c.mode, c.status, c.stripe_binding, (SELECT token FROM buyer_links b WHERE b.case_id=c.id LIMIT 1) token FROM cases c WHERE c.workspace_id=$1 AND c.kind='thread' AND c.thread_role='primary' AND c.archived_at IS NULL ORDER BY c.created_at LIMIT 1", [wsId]))[0];
 }
 
 // ---------------- Simulated source connectors ----------------

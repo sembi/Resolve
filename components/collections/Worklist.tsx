@@ -17,6 +17,7 @@ import { approvalsFor, latestResult, getCase, paymentsFor } from "@/lib/cases";
 import { decisionTrace } from "@/lib/trace";
 import { sandboxAvailable } from "@/lib/stripe/pool";
 import Trace from "../Trace";
+import Icon from "../Icon";
 import { fixtureInvoice } from "@/lib/engine/run";
 import { PgStore } from "@/lib/db/pgStore";
 import { VENDORS } from "@/lib/judges";
@@ -85,32 +86,44 @@ export default async function Worklist({
             : live && ledger
               ? ledger.decision.title
               : "Watch for a reply";
+  const remaining = !base ? 0 : c.status === "resolved" ? 0 : base.total_minor - (correction ? Number(correction.amount_minor) : 0);
+  const openTotal = remaining + (samples?.watches.reduce((t, w) => t + w.fact.balance, 0) ?? 0);
+  const openCount = (base && remaining > 0 ? 1 : 0) + (samples?.watches.length ?? 0);
+  const disputes = latest?.result.question && !correction && c.status !== "resolved" ? 1 : 0;
   return (
     <div className="stack collections">
-      <header>
-        <div className="tiny muted">{vendor.title} · Accounts receivable</div>
-        <h1>Collections worklist</h1>
-        <p className="lead">
-          See which buyers need a follow-up and what is holding up payment.
-        </p>
-        <div className="plan-strip">
-          {/* What this vendor pays Resolve, kept apart from the buyer invoices it collects. */}
-          <a href="#resolve-plan" className="plan-chip">
-            <small>{vendor.title}&rsquo;s Resolve plan</small>
-            <b>{plan?.subscription_id ? "Monthly usage billing" : account.packs ? `${Math.max(0, account.remaining)} of ${account.packs * 5} prepaid investigations left` : "Free sample investigations"}</b>
-            <span>{account.used} used{account.demo ? ` · ${account.demo} free samples` : ""}</span>
-          </a>
-          {ws.vendor === "relaydesk" && (live
-            ? <div className="plan-chip ok"><small>Checkpoint</small><b>Your private Stripe test invoice is ready</b><span>{c.stripe_binding?.invoice_id ? <span className="mono">{c.stripe_binding.invoice_id}</span> : null} · {vendor.buyer}&rsquo;s bill, paid by the buyer</span></div>
-            : c.mode === "live" && sandbox.ok && <div className="plan-chip"><small>Stripe sandbox</small><b>Preparing {vendor.buyer}&rsquo;s test invoice…</b><span>Opens on the AR review; about 2–5 minutes</span></div>)}
+      <div className="page-head">
+        <div>
+          <h1>Collections</h1>
+          <p>Which buyers need a follow-up, and what is holding up payment.</p>
         </div>
-        {connected && (
-          <div className="row">
-            <a href="#buyer-question">Ask about {vendor.buyer}’s invoice</a>
-            <a href="#resolve-plan">View Resolve usage billing</a>
-          </div>
-        )}
-      </header>
+        {connected && <div className="row">
+          <a className="btn secondary" href={`/buyer/${token}`}><Icon name="external" size={14} />Customer view</a>
+          {latest && <a className="btn" href={link("ar")}>Review dispute</a>}
+        </div>}
+      </div>
+      {connected && <div className="stats">
+        <div className="stat">
+          <small>Open in worklist</small>
+          <b>{money(openTotal)}</b>
+          <span>{openCount} invoice{openCount === 1 ? "" : "s"}{ws.vendor === "tideway" ? " · upcoming bill" : ""}</span>
+        </div>
+        <a className={`stat ${disputes ? "attn" : ""}`} href={latest ? link("ar") : `/buyer/${token}`}>
+          <small>Open disputes</small>
+          <b>{disputes}</b>
+          <span>{disputes ? "Waiting for your approval" : correction ? "Correction recorded" : "No questions yet"}</span>
+        </a>
+        <a href="#resolve-plan" className="stat">
+          {/* What this vendor pays Resolve, kept apart from the buyer invoices it collects. */}
+          <small>{vendor.title}&rsquo;s Resolve plan</small>
+          <b className="b-sm">{plan?.subscription_id ? "Monthly usage" : account.packs ? `${Math.max(0, account.remaining)} of ${account.packs * 5} left` : "Free samples"}</b>
+          <span>{account.used} investigation{account.used === 1 ? "" : "s"} used{account.demo ? ` · ${account.demo} free` : ""}</span>
+        </a>
+        {ws.vendor === "relaydesk" && (live
+          ? <div className="stat ok"><small>Stripe test invoice</small><b className="b-sm">Ready</b><span>{c.stripe_binding?.invoice_id ? <span className="mono">{c.stripe_binding.invoice_id}</span> : null}</span></div>
+          : c.mode === "live" && sandbox.ok ? <div className="stat"><small>Stripe test invoice</small><b className="b-sm"><span className="spin" /> Preparing</b><span>About 2–5 minutes · attached on review</span></div>
+          : <div className="stat"><small>Stripe test invoice</small><b className="b-sm">Sample data</b><span>Card payment unavailable here</span></div>)}
+      </div>}
       {erpOnly && <section className="card"><div className="card-b stack"><h2>Open items from NetSuite</h2>
       {posted.length?posted.map(i=><div className="watch-row" key={i.ref}><b>{i.customer}</b><span>{i.ref} · {new Intl.NumberFormat("en-US",{style:"currency",currency:i.currency}).format(i.balance/100)}</span><span>Awaiting billing status</span></div>):<p>No posted open items for this organization in the sample ledger.</p>}</div></section>}
       {!connected && (
@@ -128,38 +141,22 @@ export default async function Worklist({
       {samples && (
         <section className="card">
           <div className="card-b stack">
-            <div className="row">
-              <h2>Today’s collection decisions</h2>
-              <span className="pill p-sim">
-                Private simulation · {samples.today}
-              </span>
+            <div className="sec-h">
+              <div><h2>Follow-ups</h2><p className="small muted">Resolve checks buyer AP status, payment promises, scheduled retries and incoming funds. Reminder drafts stay in this workspace.</p></div>
+              <span className="pill p-sim">Simulated · {samples.today}</span>
             </div>
-            <p className="small muted">
-              The agent checks buyer AP status, payment promises, scheduled
-              retries and incoming funds. Reminder drafts stay in this
-              workspace.
-            </p>
-            {samples.watches.map(({ fact, decision }) => (
-              <div className="watch-row" key={fact.invoice}>
-                <div>
-                  <b>{fact.customer}</b>
-                  <div className="tiny muted">
-                    {fact.invoice} · {money(fact.balance)} open
-                  </div>
-                </div>
-                <div>
-                  <b>
-                    {decision.action === "remind"
-                      ? "Reminder drafted"
-                      : decision.title}
-                  </b>
-                  <div className="small muted">
-                    {decision.why}{" "}
-                    {decision.next && <>Next check {decision.next}.</>}
-                  </div>
-                </div>
-              </div>
-            ))}
+            <div className="tablewrap"><table className="dt">
+              <thead><tr><th>Customer</th><th>Invoice</th><th className="num">Open</th><th>Next action</th><th>Why</th></tr></thead>
+              <tbody>{samples.watches.map(({ fact, decision }) => (
+                <tr key={fact.invoice}>
+                  <td><span className="cust"><span className="acct-mark xs">{fact.customer[0]}</span><b>{fact.customer}</b></span></td>
+                  <td className="mono small">{fact.invoice}</td>
+                  <td className="num">{money(fact.balance)}</td>
+                  <td><span className={`pill dot ${({ remind: "p-info", wait: "p-neutral", closed: "p-ok" } as Record<string, string>)[decision.action] ?? "p-warn"}`}>{decision.action === "remind" ? "Reminder drafted" : decision.title}</span></td>
+                  <td className="small muted">{decision.why} {decision.next && <>Next check {decision.next}.</>}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
             <div className="row">
               {!samples.promised &&
                 !samples.advanced &&
@@ -250,14 +247,14 @@ export default async function Worklist({
       )}
       {connected && base && (
         <section className="card">
+          <div className="card-h"><div><h2>{ws.vendor === "relaydesk" ? "Disputed invoices" : "Upcoming bills"}</h2><p>{ws.vendor === "relaydesk" ? "Buyer questions pause collection while Resolve checks the evidence." : "Check billable deliveries before the bill is issued."}</p></div></div>
           <div className="card-b stack">
-            <div className="row">
-              <span className="pill p-info">{title}</span>
-              <span className="tiny muted">
-                {live ? "Stripe sandbox invoice attached" : "Sample invoice"}
-              </span>
+            <div className="inv-row">
+              <span className="cust"><span className="acct-mark sm">{base.customer_label[0]}</span><span><b id="buyer-question">{base.customer_label}</b><span className="tiny muted mono">{vendor.invoice_ref}</span></span></span>
+              <span className="num"><b>{money(base.total_minor)}</b><span className="tiny muted">{base.status === "draft" ? "estimated" : "billed"}</span></span>
+              <span><span className={`pill dot ${c.status === "resolved" ? "p-ok" : correction ? "p-ok" : latest?.result.question ? "p-warn" : "p-neutral"}`}>{title}</span></span>
+              <span className="tiny muted">{live ? "Stripe test invoice" : "Sample invoice"}</span>
             </div>
-            <h2 id="buyer-question">{base.customer_label}</h2>
             <p className="small">
               {vendor.invoice_ref} · {money(base.total_minor)} originally{" "}
               {base.status === "draft" ? "estimated" : "billed"}
@@ -271,7 +268,7 @@ export default async function Worklist({
                 </>
               )}
             </p>
-            <p>
+            <p className={latest?.result.question ? "quote-line" : ""}>
               {latest?.result.question ||
                 (ws.vendor === "relaydesk"
                   ? "North Quay can ask whether employee-closed tickets belong on its bill. A question pauses collection while Resolve checks the evidence."
@@ -432,14 +429,17 @@ export default async function Worklist({
       {ws.vendor === "relaydesk" && connected && (
         <div className="proof-links">
           <a href={link("graph")}>
+            <Icon name="users" size={18} />
             <b>Customer context graph</b>
             <span>Inspect the source records behind the match.</span>
           </a>
           <a href={link("learn")}>
+            <Icon name="sparkle" size={18} />
             <b>Learning across cases</b>
             <span>Review one source, then test a fresh charge.</span>
           </a>
           <a href={link("compare")}>
+            <Icon name="flask" size={18} />
             <b>Model comparison</b>
             <span>Replay one question with the same evidence.</span>
           </a>
