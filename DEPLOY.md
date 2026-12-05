@@ -12,9 +12,24 @@ Everything happens in the browser. Secrets go only into Vercel and Stripe settin
 ## Demonstrating the Usage-Based Billing track
 
 1. Migrate to v6 on the assigned test deployment. In a fresh judge workspace connect the sources and open Collections. Enable the monthly $1-per-investigation test plan before submitting a dispute. This provisions a separate Resolve subscriber, sum meter, recurring price and subscription. Earlier free samples stay free.
+   - The subscriber gets the workspace's billing email, which is the email the judge signed in with. `send_invoice` subscriptions need one.
+   - A workspace that failed on Dec 5 with *"The customer needs a valid email"* can retry from the same button. The existing subscriber gets the email added, and no second subscriber or subscription is created.
 2. Deliver the sample Slack dispute. Refresh the Stripe usage and invoice preview in the Resolve plan. Check the acknowledged unit, independent meter summary and matching $1 invoice line. Aggregation is asynchronous. Show pending if either read is still processing. Follow-ups and the Irish-account hold add no usage.
 3. For a card payment, use the approved buyer credit and hosted invoice payment flow, or buy prepaid units in a different workspace. The buyer invoice and Resolve software invoice have different payers.
 4. For optional native bank transfer proof set RESOLVE_US_BANK_TRANSFER_DEMO=true only if the assigned sandbox supports USD US bank transfers and grants test-helper permissions. Prepare the isolated $85 invoice, simulate incoming funding, and refresh until its Invoice Payment and customer cash application agree. Webhooks also refresh the result. Otherwise leave the switch off and use the Fern Coast simulation.
+
+## Release test for a new judge (Dec 5 audit)
+Run this on the deployed app.
+1. From a fresh signup, buy the $5 test pack. The test card `4242 4242 4242 4242` is shown before Checkout.
+2. Choose **Connect demo sources**. Stripe is the first card. Then choose **Open Collections**.
+3. The header shows *Relaydesk's Resolve plan* (five prepaid investigations) separately from North Quay's invoice. Once the sandbox invoice is bound, it also shows the checkpoint *Your private Stripe test invoice is ready*.
+4. Ask a free-text question about a ticket. Then ask *If I ask about NQ-05532 twice, do I get another $2?* The answer says the $2 is already in the proposed $2,400 credit. The buyer and AR show the same delivered reply, and the plan still shows one used investigation.
+5. Inspect the UK match: the worklist's *Customer context graph* card opens the graph.
+6. Approve the credit. Stripe must show one $2,400.00 credit note on the metered line, with the text in the memo, and $9,600.00 remaining. Approve again: there is still one credit note.
+   - If Stripe rejects the write, AR shows *Credit failed · $12,000.00 still open* with Stripe's message and a **Retry** button. The buyer sees that $12,000.00 is still open.
+7. Pay exactly $9,600.00 by test card and confirm **Paid** (verified webhook) on the buyer and AR views.
+
+`e2e/first-run.cjs` covers the steps that need no Stripe keys.
 
 ## 1. Merge and import into Vercel
 1. On GitHub, open the pull request for the buyer AP and usage-billing demo and choose **Merge**.

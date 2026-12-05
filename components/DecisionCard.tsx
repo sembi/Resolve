@@ -54,7 +54,11 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
   const hold = r.identity.status !== "verified";
   const lastDetail = applied.at(-1)?.detail as { amount_remaining?: number; credit_note_number?: string } | null | undefined;
 
+  // A Stripe rejection leaves the approval "failed": say so plainly, with the open balance, and allow a retry.
+  const lastFailed = !applied.length ? approvals.filter((a) => a.status === "failed").at(-1) : undefined;
+  const failError = String((lastFailed?.detail as { error?: string } | null)?.error ?? "");
   const head = hold ? { t: "On hold · customer match not confirmed", tone: "bad" }
+    : lastFailed && isProposal ? { t: `Credit failed · ${usd(r.invoice.amount_remaining_minor)} still open`, tone: "bad" }
     : applied.length ? { t: `${noun === "credit" ? "Credit posted" : "Draft corrected"} · ${usd(credit)}`, tone: "ok" }
       : isProposal ? { t: compact ? (noun === "credit" ? `Approve a ${usd(amount)} credit?` : `Approve a ${usd(amount)} reduction to the draft?`) : `Needs your approval · ${usd(amount)} ${noun}`, tone: "info" }
         : d.outcome === "evidence_hold" ? { t: "On hold · evidence needed", tone: "bad" }
@@ -104,9 +108,10 @@ export default function DecisionCard({ caseId, r, revision, approvals, payments,
         )}
         {r.memory && r.memory.outcome !== "none" && <p className={`small dc-mem ${r.memory.outcome}`}><Icon name="clock" size={13} /> {r.memory.message}</p>}
 
+        {lastFailed && isProposal && <div className="callout warn small"><span className="ci">!</span><div><b>Stripe did not accept the {usd(amount)} credit.</b> Nothing was posted; the buyer still sees {usd(r.invoice.amount_remaining_minor)} open.<div className="tiny muted">{failError.slice(0, 240)}</div></div></div>}
         {canApprove && (
           <div className="dc-approve">
-            <Action url={`/api/cases/${caseId}/approve`} body={{ revision }} block size="lg" label={`Approve ${usd(amount)} ${noun}`}
+            <Action url={`/api/cases/${caseId}/approve`} body={{ revision }} block size="lg" label={lastFailed ? `Retry ${usd(amount)} ${noun}` : `Approve ${usd(amount)} ${noun}`}
               confirm={`${d.simulated ? "Simulated: " : "This writes one credit note to the Stripe sandbox invoice: "}approve ${usd(amount)} for revision ${revision}?`} />
             <div className="tiny muted">{d.simulated ? "Simulated. Nothing is sent to Stripe." : "One credit note on the metered line. Approving twice never creates a second credit."}</div>
           </div>

@@ -280,12 +280,7 @@ export async function approve(caseId: string, revision: number, actor: string) {
       if (priorCredits !== r.invoice.prior_credit_minor || inv.amount_remaining !== r.invoice.amount_remaining_minor)
         throw new Error(`Stripe state changed since revision ${revision} (remaining ${inv.amount_remaining}, credits ${priorCredits}). Recompute before approving.`);
       if (amount > inv.amount_remaining) throw new Error("Credit exceeds remaining amount");
-      cn = await st.creditNotes.create({
-        invoice: b.invoice_id,
-        lines: [{ type: "invoice_line_item", invoice_line_item: b.line_item_id, amount, description: `Ineligible units under ${r.usage?.rule.clauses.map((x) => x.clause).join("/")}: ${(d.billed_units - (d.billable_units ?? 0)).toLocaleString()} × ${usd(d.unit_amount_minor)}` }],
-        memo: `Resolve case ${caseId} rev ${revision}: ${d.billable_units?.toLocaleString()} eligible of ${d.billed_units.toLocaleString()} billed.`,
-        metadata: { case_id: caseId, case_revision: String(revision), idempotency_key: key, approved_by: actor, invoice_ref: r.invoice.invoice_ref },
-      }, { idempotencyKey: key });
+      cn = await st.creditNotes.create(creditNoteParams({ caseId, revision, key, actor, invoiceId: b.invoice_id, lineItemId: b.line_item_id, amount, r }), { idempotencyKey: key });
     }
     if (cn.livemode) throw new Error("livemode credit note");
     if (cn.amount !== amount || cn.status !== "issued") throw new Error(`Credit note ${cn.id} is ${cn.status} for ${cn.amount}, expected issued ${amount}`);
@@ -300,6 +295,23 @@ export async function approve(caseId: string, revision: number, actor: string) {
     await q("UPDATE approvals SET status='failed', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify({ error: (e as Error).message })]);
     throw new ApprovalError((e as Error).message);
   }
+}
+
+/**
+ * The credit-note request for an approved case revision. The line targets the invoice's metered line by ID; Stripe
+ * rejects `description` on an `invoice_line_item` line ("You may only specify one of these parameters"), so the
+ * explanation goes in the credit note's memo.
+ */
+export function creditNoteParams(a: { caseId: string; revision: number; key: string; actor: string; invoiceId: string; lineItemId: string; amount: number; r: CaseResult }) {
+  const d = a.r.decision;
+  const clauses = a.r.usage?.rule.clauses.map((x) => x.clause).join("/") ?? "the agreement";
+  const ineligible = d.billed_units - (d.billable_units ?? 0);
+  return {
+    invoice: a.invoiceId,
+    lines: [{ type: "invoice_line_item" as const, invoice_line_item: a.lineItemId, amount: a.amount }],
+    memo: `Ineligible units under ${clauses}: ${ineligible.toLocaleString()} × ${usd(d.unit_amount_minor)}. ${d.billable_units?.toLocaleString()} eligible of ${d.billed_units.toLocaleString()} billed (Resolve case ${a.caseId} rev ${a.revision}).`.slice(0, 500),
+    metadata: { case_id: a.caseId, case_revision: String(a.revision), idempotency_key: a.key, approved_by: a.actor, invoice_ref: a.r.invoice.invoice_ref },
+  };
 }
 
 /** Re-fetch payment state for one bound invoice (explicit operator action; also used by the webhook). */

@@ -50,7 +50,10 @@ export default async function Workspace({ params, searchParams }: { params: Prom
         : undefined;
       return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: step==="connect" && mayPreview && c.counts ? await c.counts() : [], examples: step==="connect" && mayPreview ? await c.examples() : [] };
     }));
-    body = <Connect vendor={vendor} connectors={views} graph={step==="graph"} linked={step==="graph"?match:null} nextHref={`/w/${vendor}?step=collect`} />;
+    // "UK workspace counted · Irish workspace excluded under a separate agreement", from the case's own identity check.
+    const idr = step === "graph" ? (await latestResult(pc.id))?.result.identity : undefined;
+    const scope = idr?.status === "verified" && idr.scope ? { counted: idr.scope.label, excluded: idr.candidates.filter((x) => x.verdict === "excluded").map((x) => x.label) } : null;
+    body = <Connect vendor={vendor} connectors={views} graph={step==="graph"} linked={step==="graph"?match:null} scope={scope} nextHref={`/w/${vendor}?step=collect`} />;
   } else if (step === "collect") {
     let message: string | undefined;
     if (sp.purchase) {
@@ -95,7 +98,7 @@ export default async function Workspace({ params, searchParams }: { params: Prom
 
   return (
     <div className="judge">
-      <TopBar vendor={vendor} email={judge.email} vendors={[{ key: "relaydesk", label: "Relaydesk" }, { key: "tideway", label: "Tideway Linen" }]} />
+      <TopBar vendor={vendor} email={judge.email} vendors={[{ key: "relaydesk", label: "Relaydesk" }, { key: "tideway", label: "Tideway Linen · preview a service bill" }]} />
       <nav className="jsteps" aria-label="Demo steps">
         {steps.map((s, i) => <a key={s} href={`/w/${vendor}?step=${s}`} className={s === step ? "on" : ""} aria-current={s === step ? "step" : undefined}><span>{i + 1}</span>{STEP_LABEL[s]}</a>)}
       </nav>

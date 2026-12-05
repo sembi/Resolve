@@ -1,3 +1,5 @@
+import Trace from "./Trace";
+import { decisionTrace } from "@/lib/trace";
 import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import ReplyBox from "./ReplyBox";
@@ -80,7 +82,9 @@ export default async function CaseView({ id, back, extra, decisionFirst }: { id:
 
   const history = r && (
     <>
-      <h3 style={{ marginTop: 0 }}>Revisions</h3>
+      <h3 style={{ marginTop: 0 }}>What Resolve did</h3>
+      <Trace steps={decisionTrace(r, approvals, payments)} />
+      <h3>Revisions</h3>
       <ul className="timeline">{revisions.map((v) => <li key={v.revision} className={v.outcome === "identity_hold" ? "t-bad" : "t-ok"}><div className="tt">Revision {v.revision} · {v.outcome.replace(/_/g, " ")}{v.memory && v.memory !== "none" ? ` · memory ${v.memory}` : ""}</div><div className="tm">{when(v.computed_at)}</div></li>)}</ul>
       <h3>Approvals and payments</h3>
       {approvals.length || payments.length ? <ul className="timeline">
@@ -114,10 +118,12 @@ export default async function CaseView({ id, back, extra, decisionFirst }: { id:
 
       {decisionFirst ? (() => {
         const lastQ = [...messages].reverse().find((m) => m.role === "buyer");
-        const lastA = lastQ ? messages.find((m) => m.id > lastQ.id && m.role === "assistant") : undefined;
+        // Only what the buyer actually received; a held model draft is internal and labelled in the full thread.
+        const lastA = lastQ ? messages.find((m) => m.id > lastQ.id && m.role === "assistant" && m.visibility === "buyer") : undefined;
         return (
           <div className="stack">
             {extra}
+            {r && <Trace steps={decisionTrace(r, approvals, payments)} />}
             {r && latest ? (
               <DecisionCard caseId={id} r={r} revision={latest.revision} approvals={approvals} payments={payments} live={live} kind={c.kind} memorySaved={memorySaved} compact
                 drawers={<>
@@ -128,7 +134,7 @@ export default async function CaseView({ id, back, extra, decisionFirst }: { id:
             {lastQ && <section className="card"><div className="card-b stack">
               <div className="tiny muted">Latest question from {customer}</div>
               <blockquote className="lquote">{lastQ.body}</blockquote>
-              {lastA && <><div className="tiny muted">Assistant&rsquo;s reply</div><p className="small">{lastA.body}</p></>}
+              {lastA && <><div className="tiny muted">Reply delivered to the buyer</div><p className="small">{lastA.body}</p></>}
             </div></section>}
             <Disclosure summary={`Full conversation (${messages.filter((m) => m.visibility === "buyer").length} messages)`}>
               <Thread messages={messages} turns={turns} seller={c.seller} customer={customer} view="analyst" />

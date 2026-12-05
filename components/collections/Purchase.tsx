@@ -27,6 +27,7 @@ export default function Purchase({ vendor }: { vendor: string }) {
   };
   return (
     <div>
+      <p className="tiny muted">Stripe test card <span className="mono">4242 4242 4242 4242</span>, any future date and CVC.</p>
       <button disabled={busy} onClick={buy}>
         {busy ? "Opening Checkout…" : "Buy 5 investigations · $5 test payment"}
       </button>
