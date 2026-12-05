@@ -38,7 +38,7 @@ export default function Enrollment({ checkout }: { checkout: boolean }) {
           <span>Demo organization</span>
           <select value={vendor} onChange={(e) => setVendor(e.target.value)}>
             <option value="relaydesk">Relaydesk · AI help desk</option>
-            <option value="tideway">Tideway Linen · delivery service</option>
+            <option value="tideway">Tideway Linen · preview a service bill (simulated)</option>
           </select>
         </label>
         <label className="field">
@@ -55,9 +55,17 @@ export default function Enrollment({ checkout }: { checkout: boolean }) {
           login after checkout.
         </p>
         {checkout && (
-          <button disabled={busy} value="paid">
-            Buy with a Stripe test card
-          </button>
+          <>
+            <div className="callout small" role="note">
+              <span className="ci">i</span>
+              <div>
+                <b>Stripe test card:</b> <span className="mono">4242 4242 4242 4242</span>, any future date, any CVC, any postcode. Stripe&rsquo;s sandbox Checkout opens next; no real money moves.
+              </div>
+            </div>
+            <button disabled={busy} value="paid">
+              Buy with a Stripe test card
+            </button>
+          </>
         )}
         <button
           disabled={busy}

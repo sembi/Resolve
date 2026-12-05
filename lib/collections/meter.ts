@@ -27,6 +27,13 @@ export async function getPlan(ws: string) {
     ])
   )[0];
 }
+/** The workspace's billing contact: the email its judge signed in (and purchased) with. */
+async function billingEmail(ws: string) {
+  const r = (await q<{ email: string }>("SELECT j.email FROM workspaces w JOIN judges j ON j.id=w.judge_id WHERE w.id=$1", [ws]))[0];
+  if (!r?.email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email)) throw new Error("This workspace has no valid billing email for monthly invoices.");
+  return r.email;
+}
+
 export async function enableMeteredPlan(ws: string, vendor: string) {
   const account = await requireVerifiedAccount();
   const st = stripe();
@@ -34,9 +41,6 @@ export async function enableMeteredPlan(ws: string, vendor: string) {
   if (plan && plan.account_id !== account)
     throw new Error("Plan belongs to another test account.");
   if (plan?.subscription_id) return;
-  const key = (op: string) => ({
-    idempotencyKey: "resolve-usage-" + op + "-" + ws,
-  });
   if (!plan) {
     let price = (
       await st.prices.list({ lookup_keys: [LOOKUP], active: true, limit: 1 })
@@ -99,13 +103,17 @@ export async function enableMeteredPlan(ws: string, vendor: string) {
   }
   if (!plan || plan.account_id !== account)
     throw new Error("Missing verified plan.");
+  // `collection_method=send_invoice` needs a customer email. New subscribers get the workspace billing email; a
+  // subscriber created by an earlier attempt without one is updated in place (retries never create a second one).
+  const email = await billingEmail(ws);
   if (!plan.customer_id) {
     const customer = await st.customers.create(
       {
         name: vendor + " · Resolve demo AR team",
+        email,
         metadata: { resolve_workspace: ws, role: "resolve_subscriber" },
       },
-      key("customer"),
+      { idempotencyKey: "resolve-usage-customer-v2-" + ws },
     );
     if (customer.livemode) throw new Error("Test customer required.");
     await q(
@@ -113,8 +121,20 @@ export async function enableMeteredPlan(ws: string, vendor: string) {
       [ws, customer.id],
     );
     plan = await getPlan(ws);
+  } else {
+    const existing = await st.customers.retrieve(plan.customer_id);
+    if (existing.deleted) throw new Error("The subscriber was deleted in Stripe; reset this workspace's plan.");
+    if (existing.livemode) throw new Error("Test customer required.");
+    if (!existing.email) await st.customers.update(plan.customer_id, { email });
   }
   if (!plan?.customer_id) throw new Error("Subscriber is missing.");
+  // An earlier attempt may have created the subscription before its ID was stored.
+  const prior = (await st.subscriptions.list({ customer: plan.customer_id, status: "active", limit: 10 })).data
+    .find((x) => x.metadata?.resolve_workspace === ws && x.metadata?.role === "resolve_usage_plan");
+  if (prior) {
+    await q("UPDATE resolve_meter_plans SET subscription_id=$2 WHERE workspace_id=$1 AND subscription_id IS NULL", [ws, prior.id]);
+    return;
+  }
   const sub = await st.subscriptions.create(
     {
       customer: plan.customer_id,
@@ -123,7 +143,8 @@ export async function enableMeteredPlan(ws: string, vendor: string) {
       days_until_due: 14,
       metadata: { resolve_workspace: ws, role: "resolve_usage_plan" },
     },
-    key("subscription"),
+    // v2 key: the first attempt's key stored Stripe's "valid email" error for 24 hours.
+    { idempotencyKey: "resolve-usage-subscription-v2-" + ws + "-" + plan.customer_id },
   );
   if (
     sub.livemode ||

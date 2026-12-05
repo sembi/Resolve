@@ -14,7 +14,7 @@ const DONE = /\b(issued|posted|applied|approved|credited|processed|refunded|alre
 const CAUSES = ["duplicat", "extra", "repeat", "already", "employee", "staff", "human", "agent", "autonom", "distinct", "unique", "eligible", "billable", "signed", "unsigned", "deliver", "scan", "missing", "excluded", "outside"];
 
 /** Sentences that state what the buyer owes, pays, or should be charged. */
-const PAYABLE = /\b(pay|pays|paying|owe|owes|owed|owing|due|payable|amount owed|correct amount|right amount|charged?|bill(?:ed)? for)\b/i;
+const PAYABLE = /\b(pay|pays|paying|owe|owes|owed|owing|due|payable|amount owed|amount to pay|correct amount|right amount|should be (?:charged|billed))\b/i;
 /** Words that make a payable sentence about the displayed figure rather than an assertion that it is owed. */
 const DISPLAYED = /\b(shows?|showed|shown|draft|original(?:ly)?|before|currently|still|listed|until|was|were)\b/i;
 const usdMinor = (minor: number) => String(minor / 100);

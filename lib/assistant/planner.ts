@@ -34,6 +34,23 @@ export function ensureAmountEvidence(question: string, reqs: EvidenceRequest[]):
   return out.slice(0, 4);
 }
 
+/** "Do I get another credit / $2 if I ask again?" — a repeat-credit follow-up about a ticket already discussed. */
+const REPEAT_CREDIT = /\b(again|another|on top|twice|second|extra|more|double)\b[^.?!]*(\bcredit|\brefund|\$\d|\bmoney back)|(\bcredit|\brefund|\$\d)[^.?!]*\b(again|on top|twice|second time|another)\b/i;
+
+/**
+ * Follow-ups about a ticket already discussed read that ticket's own verdict (which says whether its excess is
+ * already inside the proposed or posted credit) and the current credit status, whatever the planner chose.
+ */
+export function ensureFollowUpEvidence(question: string, known: string[], reqs: EvidenceRequest[]): EvidenceRequest[] {
+  if (!REPEAT_CREDIT.test(question)) return reqs;
+  const named = question.match(TICKET)?.[1];
+  const ticket = named ?? known.at(-1);
+  const out = [...reqs];
+  if (ticket && !out.some((r) => r.kind === "ticket_example" && r.ticket_id === ticket)) out.unshift({ kind: "ticket_example", ticket_id: ticket, selector: null });
+  if (!out.some((r) => r.kind === "invoice_status" || r.kind === "usage_summary")) out.splice(1, 0, { kind: "invoice_status" });
+  return out.slice(0, 4);
+}
+
 /** Deterministic planner used when the model is unavailable. Same menu, same validation. */
 export function templatePlan(p: PlanInput, error?: string): Plan {
   const q = p.question.toLowerCase();
@@ -58,7 +75,7 @@ export function templatePlan(p: PlanInput, error?: string): Plan {
   } else {
     reqs.push({ kind: "usage_summary" }, { kind: "contract_clause", clause: "§3" });
   }
-  return { by: "template", intent, clarifying_question: null, evidence_requests: ensureAmountEvidence(p.question, reqs), error };
+  return { by: "template", intent, clarifying_question: null, evidence_requests: ensureFollowUpEvidence(p.question, p.known_tickets, ensureAmountEvidence(p.question, reqs)), error };
 }
 
 const PlanSchema = z.object({
@@ -126,7 +143,7 @@ export async function planTurn(p: PlanInput): Promise<Plan> {
       for(let i=reqs.length-1;i>=0;i--)if(reqs[i].kind==="ticket_example")reqs.splice(i,1);
       reqs.unshift({kind:"ticket_example",ticket_id:ticket,selector:null});
     }
-    const plan = { by: "openai" as const, model: res.model ?? model, intent: d.intent, clarifying_question: d.clarifying_question || null, evidence_requests: ensureAmountEvidence(p.question, reqs) };
+    const plan = { by: "openai" as const, model: res.model ?? model, intent: d.intent, clarifying_question: d.clarifying_question || null, evidence_requests: ensureFollowUpEvidence(p.question, p.known_tickets, ensureAmountEvidence(p.question, reqs)) };
     // A clarifying question is kept only when nothing was planned; an amount question always gets its reads.
     if (plan.evidence_requests.length && !reqs.length) plan.clarifying_question = null;
     return plan;

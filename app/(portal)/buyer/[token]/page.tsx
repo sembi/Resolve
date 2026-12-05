@@ -3,7 +3,7 @@ import Composer from "@/components/Composer";
 import Thread from "@/components/Thread";
 import Icon from "@/components/Icon";
 import { Pill } from "@/components/ui";
-import { caseByToken, messagesFor, approvalsFor, paymentsFor } from "@/lib/cases";
+import { caseByToken, messagesFor, approvalsFor, paymentsFor, latestResult } from "@/lib/cases";
 import { turnsFor } from "@/lib/assistant/turn";
 import { PgStore } from "@/lib/db/pgStore";
 import { fixtureInvoice } from "@/lib/engine/run";
@@ -16,9 +16,11 @@ import type { InvoiceSnapshot } from "@/lib/engine/types";
 
 export const dynamic = "force-dynamic";
 
+/** Placeholder for the repeat-credit prompt; filled from the ticket actually discussed, never a fixed amount. */
+const REPEAT_CREDIT = "\u0000repeat-credit";
 /** One optional prompt at a time. It only fills the editable composer; the edited text is what gets sent. */
 const SEQUENCE: Record<string, string[]> = {
-  Relaydesk: ["Why did you charge us for tickets our staff closed?", "Show me one.", "Does that mean another $4 credit?", "I heard we only owe $7,000. What should I pay?"],
+  Relaydesk: ["Why did you charge us for tickets our staff closed?", "Show me one.", REPEAT_CREDIT, "I heard we only owe $7,000. What should I pay?"],
   "Tideway Linen": ["", "Show me one delivery.", "Are empty-cart pickups charged?", "What will the corrected bill be?"],
 };
 
@@ -34,7 +36,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
   try { if (c.mode === "live" && c.stripe_binding) { inv = await liveInvoiceSnapshot(raw, c.id); live = true; } else inv = await fixtureInvoice(raw, c.invoice_ref); }
   catch { inv = await fixtureInvoice(raw, c.invoice_ref); stripeDown = true; }
   await q("UPDATE cases SET buyer_seen_at=COALESCE(buyer_seen_at, now()), buyer_seen_state=COALESCE(buyer_seen_state, $2) WHERE id=$1", [c.id, inv.status]);
-  const [messages, turns, approvals] = await Promise.all([messagesFor(c.id), turnsFor(c.id), approvalsFor(c.id)]);
+  const [messages, turns, approvals, latest] = await Promise.all([messagesFor(c.id), turnsFor(c.id), approvalsFor(c.id), latestResult(c.id)]);
   const payments = inv.stripe ? await paymentsFor(inv.stripe.invoice_id) : [];
 
   const simAdj = live ? 0 : approvals.filter((a) => a.status === "simulated_applied").reduce((x, a) => x + Number(a.amount_minor), 0);
@@ -43,11 +45,22 @@ export default async function Page({ params }: { params: Promise<{ token: string
   const due = isDraft ? inv.total_minor - simAdj : inv.amount_remaining_minor - simAdj;
   const isPaid = inv.status === "paid" || payments.some((p) => p.status === "succeeded" && p.verified);
   const seller = c.seller;
+  // The dispute's state next to the payment button, so the buyer knows what paying now means.
+  const dec = latest?.result.decision;
+  const proposed = dec && dec.outcome === "propose_credit_note" ? Math.abs(dec.adjustment_minor ?? 0) : 0;
+  const posted = approvals.some((a) => a.status === "applied" || a.status === "simulated_applied");
+  const creditFailed = !posted && approvals.some((a) => a.status === "failed");
+  const disputeNote = isPaid || isDraft || !proposed || posted ? null
+    : creditFailed ? `A ${usd(proposed)} credit was approved but could not be posted yet. ${usd(due)} is still open; the billing team is retrying.`
+      : `Your question is under review: a ${usd(proposed)} credit is proposed and awaiting approval. Paying now pays the full ${usd(due)}.`;
   const unit = inv.meter_name === "ticket_outcome" ? "recorded ticket events" : inv.meter_name.replace(/_/g, " ");
   const scripted = (() => { try { const p = PLAYABLE[c.invoice_ref]?.[0]; return p ? String((loadPlayable(p.file, p.step).payload as { body?: string }).body ?? "") : ""; } catch { return ""; } })();
   const askedCount = messages.filter((m) => m.role === "buyer").length;
   const seq = SEQUENCE[seller] ?? [];
-  const next = askedCount < seq.length ? (seq[askedCount] || scripted) : "";
+  // The repeat-credit prompt names the ticket the assistant last discussed, never a fixed amount.
+  const lastTicket = [...turns].reverse().map((t) => (t.reply ?? "").match(/\b[A-Z]{2,5}-\d{3,7}\b/)?.[0]).find(Boolean);
+  const raw2 = askedCount < seq.length ? (seq[askedCount] || scripted) : "";
+  const next = raw2 === REPEAT_CREDIT ? (lastTicket ? `If we ask about ${lastTicket} again, do we get another credit for it?` : "Does that mean another credit on top?") : raw2;
   const suggestions = [next].filter(Boolean);
   const judge = c.workspace_id ? await currentJudge().catch(() => null) : null;
   const owner = judge ? (await q<{ judge_id: string; vendor: string }>("SELECT judge_id, vendor FROM workspaces WHERE id=$1", [c.workspace_id]))[0] : undefined;
@@ -76,6 +89,7 @@ export default async function Page({ params }: { params: Promise<{ token: string
             <div className="inv-actions">
               {isPaid ? <Pill tone="ok" dot>Paid</Pill> : isDraft ? <Pill tone="sim" dot>Not issued yet</Pill> : <Pill tone="info" dot>Open</Pill>}
               {live && inv.stripe?.hosted_invoice_url && inv.status === "open" && !isPaid && <a className="btn" href={inv.stripe.hosted_invoice_url} target="_blank" rel="noreferrer"><Icon name="card" size={15} />Pay {usd(due)}</a>}
+              {disputeNote && <div className={`tiny ${creditFailed ? "err" : "muted"}`} style={{ maxWidth: 260 }}>{disputeNote}</div>}
             </div>
           </div>
         </section>

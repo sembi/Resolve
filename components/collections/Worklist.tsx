@@ -13,7 +13,10 @@ import { wallet } from "@/lib/collections/billing";
 import { money } from "@/lib/collections/format";
 import { storedLedger } from "@/lib/collections/stripe-sources";
 import { stripeKeyKind, env } from "@/lib/env";
-import { approvalsFor, latestResult, getCase } from "@/lib/cases";
+import { approvalsFor, latestResult, getCase, paymentsFor } from "@/lib/cases";
+import { decisionTrace } from "@/lib/trace";
+import { sandboxAvailable } from "@/lib/stripe/pool";
+import Trace from "../Trace";
 import { fixtureInvoice } from "@/lib/engine/run";
 import { PgStore } from "@/lib/db/pgStore";
 import { VENDORS } from "@/lib/judges";
@@ -50,6 +53,8 @@ export default async function Worklist({
       cashState(ws.id),
     ]);
   const live = !!c.stripe_binding && c.mode === "live";
+  // Promise a sandbox invoice only when this deployment can actually prepare one.
+  const sandbox = live ? { ok: true } : await sandboxAvailable().catch(() => ({ ok: false }));
   const testCheckout =
     ["secret_test", "restricted_test"].includes(stripeKeyKind()) &&
     !!env.expectedAccount();
@@ -88,6 +93,17 @@ export default async function Worklist({
         <p className="lead">
           See which buyers need a follow-up and what is holding up payment.
         </p>
+        <div className="plan-strip">
+          {/* What this vendor pays Resolve, kept apart from the buyer invoices it collects. */}
+          <a href="#resolve-plan" className="plan-chip">
+            <small>{vendor.title}&rsquo;s Resolve plan</small>
+            <b>{plan?.subscription_id ? "Monthly usage billing" : account.packs ? `${Math.max(0, account.remaining)} of ${account.packs * 5} prepaid investigations left` : "Free sample investigations"}</b>
+            <span>{account.used} used{account.demo ? ` · ${account.demo} free samples` : ""}</span>
+          </a>
+          {ws.vendor === "relaydesk" && (live
+            ? <div className="plan-chip ok"><small>Checkpoint</small><b>Your private Stripe test invoice is ready</b><span>{c.stripe_binding?.invoice_id ? <span className="mono">{c.stripe_binding.invoice_id}</span> : null} · {vendor.buyer}&rsquo;s bill, paid by the buyer</span></div>
+            : c.mode === "live" && sandbox.ok && <div className="plan-chip"><small>Stripe sandbox</small><b>Preparing {vendor.buyer}&rsquo;s test invoice…</b><span>Opens on the AR review; about 2–5 minutes</span></div>)}
+        </div>
         {connected && (
           <div className="row">
             <a href="#buyer-question">Ask about {vendor.buyer}’s invoice</a>
@@ -261,6 +277,7 @@ export default async function Worklist({
                   ? "North Quay can ask whether employee-closed tickets belong on its bill. A question pauses collection while Resolve checks the evidence."
                   : "Harborlight can check which linen deliveries are billable before the draft is issued.")}
             </p>
+            {latest && <Trace steps={decisionTrace(latest.result, approvals, latest.result.invoice.stripe ? await paymentsFor(latest.result.invoice.stripe.invoice_id) : [])} />}
             {<QuestionLab complete={!missing.length} caseId={caseId} token={token} vendor={ws.vendor} buyer={vendor.buyer} prior={previousTurn?{id:Number(previousTurn.id),question:previousTurn.question,reply:previousTurn.reply!,status:previousTurn.status,by:previousTurn.by}:undefined} pair={storedPair?.arms??[]}/>} {missing.length>0 && <p><a href={link("connect")}>Connect supporting records</a> to verify the work behind the invoice. Needed: {missing.join(", ")}.</p>}
             {samples && (
               <details>
@@ -414,7 +431,7 @@ export default async function Worklist({
         )}
       {ws.vendor === "relaydesk" && connected && (
         <div className="proof-links">
-          <a href={link("connect")}>
+          <a href={link("graph")}>
             <b>Customer context graph</b>
             <span>Inspect the source records behind the match.</span>
           </a>

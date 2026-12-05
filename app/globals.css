@@ -491,3 +491,16 @@ button.link:hover { background: none; color: var(--accent-2); }
 .source-list{display:grid;grid-template-columns:minmax(8rem,1fr) 3fr;gap:.7rem 1rem;line-height:1.55}
 .source-list dt{font-weight:600}.source-list dd{margin:0;color:var(--muted,#506274)}
 @media(max-width:640px){.source-list{grid-template-columns:1fr;gap:.3rem}.source-list dd{margin-bottom:.6rem}}
+.scope-line { display: flex; flex-wrap: wrap; gap: 8px; }
+/* ---------- Decision trace ---------- */
+.trace { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 0; padding: 0; margin: 8px 0; font-size: 13.5px; }
+.trace li { display: inline-flex; align-items: center; }
+.trace li + li::before { content: "→"; color: var(--faint); margin: 0 8px; }
+.trace .t-current { font-weight: 600; color: var(--ink); }
+.trace .t-blocked { font-weight: 600; color: var(--bad, #b42318); }
+/* ---------- Worklist plan strip ---------- */
+.plan-strip { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+.plan-chip { display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); background: #fff; color: var(--ink); text-decoration: none; min-width: 220px; }
+.plan-chip small { color: var(--muted, #667085); font-size: 11.5px; }
+.plan-chip span { font-size: 12.5px; color: var(--ink-2, #475467); }
+.plan-chip.ok { box-shadow: inset 0 0 0 1px #75c49a; background: #f3fbf6; }

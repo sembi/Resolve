@@ -16,6 +16,7 @@ const statusText: Record<string, string> = {
 function assistantLabel(seller: string, m: Meta) {
   if (m.status === "held_identity") return <>{seller} Billing Assistant · <span className="muted">waiting for a billing specialist</span></>;
   if (m.status === "needs_review") return <>{seller} Billing Assistant · <span className="muted">handed to a billing specialist</span></>;
+  if (m.by === "template" && m.status === "fallback") return <>{seller} Billing Assistant · <span className="muted">checked answer from verified facts</span></>;
   if (m.by === "template") return <>{seller} Billing Assistant · <span className="muted">automated answer · template (AI unavailable)</span></>;
   return <>{seller} Billing Assistant · <span className="muted">powered by Resolve</span></>;
 }
