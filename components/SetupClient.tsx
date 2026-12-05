@@ -39,8 +39,8 @@ export default function SetupClient() {
     try { await fn(); } catch (e) { setErr(`${label}: ${(e as Error).message}`); }
     await load(); setBusy("");
   };
-  const importAll = () => run("Import", async () => {
-    for (let i = 0; i < 40 && !stop.current; i++) { const r = await post("/api/setup/import"); await load(); if (r.done) break; }
+  const importAll = (force = false) => run("Import", async () => {
+    for (let i = 0; i < 40 && !stop.current; i++) { const r = await post("/api/setup/import", { force }); await load(); if (r.done) break; }
     await post("/api/setup/seed");
   });
   const prepLoop = async () => {
@@ -97,7 +97,8 @@ export default function SetupClient() {
 
         <Step n={3} state={stateOf("data")} title="Load the simulation data" sub="Imports the packaged source records (CRM, ERP, contracts, product and dispatch extracts) into Postgres in resumable batches, then creates the two disputes.">
           <div className="row" style={{ marginBottom: 12 }}>
-            <button className={imported ? "secondary" : ""} disabled={!!busy || !migrated} onClick={importAll}>{imported ? "Re-check import and cases" : "Load simulation data"}</button>
+            <button className={imported ? "secondary" : ""} disabled={!!busy || !migrated} onClick={() => importAll()}>{imported ? "Re-check import and cases" : "Load simulation data"}</button>
+            {imported && s.dataset?.packaged && s.import?.cursor?.dataset_version !== s.dataset.packaged && <button disabled={!!busy} onClick={() => { if (confirm("Import the dataset version packaged with this build? Existing cases, approvals and payments are kept.")) importAll(true); }}>Import new dataset version</button>}
             {imported ? <Badge ok>import complete</Badge> : <Badge warn>pending</Badge>}
             {cases.length ? <Badge ok>{cases.filter((x) => x.kind !== "whatif").length} threads</Badge> : null}
             <span className="tiny muted">Dataset {s.import?.cursor?.dataset_version ?? "imported before versioning"}{s.dataset?.packaged && s.import?.cursor?.dataset_version !== s.dataset.packaged ? ` · this build packages ${s.dataset.packaged}` : ""}. Loading again skips an already-imported version.</span>

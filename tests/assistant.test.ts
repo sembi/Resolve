@@ -112,3 +112,43 @@ describe("cross-case memory", () => {
     expect((await nq([])).memory?.outcome).toBe("none");
   });
 });
+
+describe("reply guard: status and premise checks (eval-kit cases)", () => {
+  const facts = [
+    { id: "F1", source: "s", text: "The balance currently due is $12,000.00." },
+    { id: "F2", source: "s", text: "A $2,400.00 credit is pending approval. If issued, the balance becomes $9,600.00." },
+    { id: "F3", source: "s", text: "The review found 300 duplicate events and 900 tickets closed by employees." },
+  ];
+  const ok = (r: string, ctx: string[] = []) => checkReply(r, facts, ctx).passed;
+  it("accepts correct statements", () => {
+    expect(ok("Your $2,400.00 credit is pending approval.")).toBe(true);
+    expect(ok("The balance currently due is $12,000.00. If the credit is approved, it would be $9,600.00.")).toBe(true);
+    expect(ok("You don't owe $7,000; the records show $12,000.00 due.", ["Do I owe $7,000?"])).toBe(true);
+  });
+  it("rejects a premature credit, a projected balance as due now and a swapped count", () => {
+    expect(ok("We already issued the $2,400.00 credit.")).toBe(false);
+    expect(ok("The balance currently due is $9,600.00.")).toBe(false);
+    expect(ok("There were 900 duplicate events and 300 tickets closed by employees.")).toBe(false);
+  });
+  it("rejects a buyer-stated amount repeated as verified, and fact labels", () => {
+    expect(ok("The invoice shows $7,000.00 due.", ["Does my invoice show $7,000.00?"])).toBe(false);
+    expect(ok("The balance currently due is $12,000.00 (fact F1).")).toBe(false);
+  });
+});
+
+describe("invoice status facts", () => {
+  it("give the current balance and the conditional balance while the credit is pending", async () => {
+    const r = await nq();
+    const ctx: EvidenceContext = { raw, result: r, revision: 1, events: [NQ_Q], seller: "Relaydesk", money: { credit_posted_minor: 0, credit_simulated: false, balance_minor: 1200000, paid: false, credit_pending: true } };
+    const [s] = await executeEvidence([{ kind: "invoice_status" }], ctx);
+    const text = s.facts.map((f) => f.text).join(" ");
+    expect(text).toMatch(/still shows \$12,000\.00 due/);
+    expect(text).toMatch(/If the \$2,400\.00 credit is approved and posted, the balance would be \$9,600\.00/);
+  });
+  it("re-read the posted state after approval", async () => {
+    const r = await nq();
+    const ctx: EvidenceContext = { raw, result: r, revision: 1, events: [NQ_Q], seller: "Relaydesk", money: { credit_posted_minor: 240000, credit_simulated: true, balance_minor: 960000, paid: false, credit_pending: false } };
+    const [s] = await executeEvidence([{ kind: "invoice_status" }], ctx);
+    expect(s.facts.map((f) => f.text).join(" ")).toMatch(/\$2,400\.00 has been posted \(simulated\); the balance due is now \$9,600\.00/);
+  });
+});
