@@ -19,7 +19,8 @@ const composeJson = { type: "object", additionalProperties: false, required: ["r
 function composeSystem(seller: string) {
   return `You are the ${seller} billing assistant replying to a buyer in a chat about their invoice. Write a short, plain-English answer (2-6 sentences, or a short list when giving counts).
 Use ONLY the facts provided; restate numbers and amounts exactly as written. When explaining a charge, give every count and its dollar amount from the facts (billed events, extra events, tickets closed by the buyer's employees, billable tickets) and the credit status, as a short list. Quote a clause only if it is in the facts. List the fact IDs you used in cited_fact_ids only; never write fact IDs or labels in the reply text.
-When the buyer asks what they owe or what to pay, state the amount currently due, and if the facts give a balance that depends on a pending step, also give it together with its condition. If the buyer mentions an amount that does not match the facts, say plainly that it does not match the records; never repeat it as true.
+When the buyer asks what they owe, what to pay or how much a usage charge should be, use the reconciliation fact: say what the bill shows, then the count and unit price the records support and that amount, then whether the change is awaiting review or already applied. For an issued invoice also state the amount currently due, and give a balance that depends on a pending step only together with its condition. Never present the billed count or the displayed amount as what the buyer should pay when the reconciliation supports a different amount.
+When the buyer asserts something the records cannot confirm (for example who closed a ticket), attribute it to them ("You've told us …") rather than stating it as fact. If the buyer mentions an amount that does not match the facts, say plainly that it does not match the records; never repeat it as true.
 If a credit is only proposed, say it is waiting for approval by the billing team; never promise it. Never mention internal systems, workspace IDs, source code, other customers or employees' names. Do not invent anything.`;
 }
 
@@ -49,13 +50,18 @@ export async function composeReply(seller: string, question: string, history: { 
   return { ...d, model: res.model ?? model };
 }
 
-export async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }) {
-  const approvals = await approvalsFor(caseId);
+/**
+ * Credit and payment state for a case. With `asOf`, only approvals and payments recorded by that time count, so a
+ * replay of an earlier answer sees the balance the buyer saw then (e.g. $12,000 with a pending $2,400 credit).
+ */
+export async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }, asOf?: string) {
+  const t = asOf ? Date.parse(asOf) : Infinity;
+  const approvals = (await approvalsFor(caseId)).filter((a) => Date.parse(a.approved_at) <= t);
   const applied = approvals.filter((a) => a.status === "applied" || a.status === "simulated_applied");
   const credit = applied.reduce((a, x) => a + Number(x.amount_minor), 0);
   const lastDetail = applied.at(-1)?.detail as { amount_remaining?: number } | null | undefined;
   const balance = lastDetail?.amount_remaining ?? r.invoice.amount_remaining_minor - (applied.some((a) => a.status === "simulated_applied") ? credit : 0);
-  const paid = invoiceId ? (await paymentsFor(invoiceId)).some((p) => p.status === "succeeded" && p.verified) : false;
+  const paid = invoiceId ? (await paymentsFor(invoiceId)).some((p) => p.status === "succeeded" && p.verified && Date.parse(p.created_at) <= t) : false;
   return {
     credit_posted_minor: credit, credit_simulated: applied.some((a) => a.status === "simulated_applied"), balance_minor: paid ? 0 : balance, paid,
     credit_pending: !applied.length && (r.decision.outcome === "propose_credit_note" || r.decision.outcome === "propose_draft_reduction"),

@@ -27,7 +27,13 @@ export interface Frozen {
   memory: { outcome: string; fact_id?: number } | null; prompt_fingerprint: string; frozen_at: string;
   original: { by: string; model: string | null; status: string; reply: string | null; requests: EvidenceRequest[] };
   facts: Fact[]; tool_menu: string[];
+  /** "turn": facts as of the original answer (default). "now": the same question against today's balance. */
+  as_of: "turn" | "now"; as_of_time: string; balance_state: BalanceState;
+  /** Whether the re-read evidence matches what the original answer was given, fact for fact. */
+  same_facts_as_original: boolean;
 }
+export type BalanceState = "credit_pending" | "credit_posted" | "paid" | "no_change";
+export const balanceState = (m: EvidenceContext["money"]): BalanceState => m.paid ? "paid" : m.credit_posted_minor > 0 ? "credit_posted" : m.credit_pending ? "credit_pending" : "no_change";
 export interface Arm {
   model_requested: string; planner_model: string | null; composer_model: string | null; by: "openai" | "template";
   state: "live" | "fallback" | "unavailable"; requests: EvidenceRequest[]; refused: string[]; facts: Fact[]; reply: string; cited: string[];
@@ -58,7 +64,7 @@ export async function usedComparisons(judgeId: string) {
   return Number((await q<{ n: string }>("SELECT count(*) n FROM comparisons c JOIN workspaces w ON w.id=c.workspace_id WHERE w.judge_id=$1", [judgeId]))[0].n);
 }
 
-async function freeze(caseId: string, turn: TurnRecord): Promise<Frozen> {
+async function freeze(caseId: string, turn: TurnRecord & { created_at?: string; evidence?: unknown }, asOf: "turn" | "now" = "turn"): Promise<Frozen> {
   const c = (await getCase(caseId))!;
   const msgs = await q<{ id: number; role: string; body: string; visibility: string }>("SELECT id, role, body, visibility FROM messages WHERE case_id=$1 ORDER BY id", [caseId]);
   const me = msgs.find((m) => Number(m.id) === Number(turn.buyer_message_id));
@@ -68,7 +74,8 @@ async function freeze(caseId: string, turn: TurnRecord): Promise<Frozen> {
   const known = [...new Set(prior.flatMap((t) => [...(t.reply ?? "").matchAll(TICKET)].map((x) => x[0])))];
   const revision = Number(turn.revision);
   const result = await frozenRevision(caseId, revision);
-  const money = await moneyState(caseId, result.invoice.stripe?.invoice_id, result);
+  const asOfTime = asOf === "turn" && turn.created_at ? new Date(turn.created_at).toISOString() : new Date().toISOString();
+  const money = await moneyState(caseId, result.invoice.stripe?.invoice_id, result, asOf === "turn" ? asOfTime : undefined);
   const events = (await caseEvents(caseId)).map((e) => e.event_id);
   const plan = (turn.plan ?? { evidence_requests: [] }) as Plan;
   const f: Frozen = {
@@ -77,11 +84,15 @@ async function freeze(caseId: string, turn: TurnRecord): Promise<Frozen> {
     prompt_fingerprint: promptFingerprint(c.seller), frozen_at: new Date().toISOString(),
     original: { by: turn.by, model: turn.model, status: turn.status, reply: turn.reply, requests: plan.evidence_requests ?? [] },
     facts: [], tool_menu: TOOL_MENU,
+    as_of: asOf, as_of_time: asOfTime, balance_state: balanceState(money), same_facts_as_original: false,
   };
   if (result.identity.status !== "verified") throw new Error("That answer was an identity hold; there is no evidence package to compare");
   const ctx = await ctxFor(caseId, f);
   const ev = await executeEvidence(f.original.requests, ctx);
   f.facts = [...baseFacts(ctx), ...ev.flatMap((e) => e.facts)];
+  const originalTexts = ((turn.evidence ?? []) as { facts?: Fact[] }[]).flatMap((e) => e.facts ?? []).map((x) => x.text);
+  const nowTexts = ev.flatMap((e) => e.facts).map((x) => x.text);
+  f.same_facts_as_original = originalTexts.length > 0 && originalTexts.length === nowTexts.length && originalTexts.every((t, i) => t === nowTexts[i]);
   return f;
 }
 
@@ -122,19 +133,19 @@ async function runArm(caseId: string, f: Frozen, kind: CompareKind, model: strin
 }
 
 /** Create (or return the stored) comparison for one buyer turn. Idempotent on client_key; bounded per judge. */
-export async function compareTurn(opts: { caseId: string; workspaceId: string; judgeId: string; turnId: number; kind: CompareKind; clientKey: string; actor: string }) {
+export async function compareTurn(opts: { caseId: string; workspaceId: string; judgeId: string; turnId: number; kind: CompareKind; clientKey: string; actor: string; asOf?: "turn" | "now" }) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(opts.clientKey)) throw new Error("Invalid request id");
   const existing = (await q<{ id: number }>("SELECT id FROM comparisons WHERE client_key=$1", [opts.clientKey]))[0];
   if (existing) return { replay: true, id: Number(existing.id) };
   if (await usedComparisons(opts.judgeId) >= compareAllowance()) throw new Error(`You have used your ${compareAllowance()} live comparisons. The stored results and the recorded evaluation stay available.`);
   const turn = (await q<TurnRecord>("SELECT * FROM assistant_turns WHERE id=$1 AND case_id=$2", [opts.turnId, opts.caseId]))[0];
   if (!turn) throw new Error("Unknown answer");
-  const f = await freeze(opts.caseId, turn);
+  const f = await freeze(opts.caseId, turn, opts.asOf === "now" ? "now" : "turn");
   const row = (await q<{ id: number }>("INSERT INTO comparisons(workspace_id,case_id,buyer_message_id,kind,client_key,frozen) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT (client_key) DO NOTHING RETURNING id",
     [opts.workspaceId, opts.caseId, f.buyer_message_id, opts.kind, opts.clientKey, JSON.stringify(f)]))[0];
   if (!row) return { replay: true };
   const arms = await Promise.all(compareModels().map((m) => runArm(opts.caseId, f, opts.kind, m)));
   await q("UPDATE comparisons SET arms=$2, status='done' WHERE id=$1", [row.id, JSON.stringify(arms)]);
-  await audit(opts.caseId, opts.actor, "compare_answer", { comparison: row.id, kind: opts.kind, models: arms.map((a) => a.model_requested), states: arms.map((a) => a.state) });
+  await audit(opts.caseId, opts.actor, "compare_answer", { comparison: row.id, kind: opts.kind, as_of: f.as_of, balance_state: f.balance_state, models: arms.map((a) => a.model_requested), states: arms.map((a) => a.state) });
   return { replay: false, id: Number(row.id) };
 }

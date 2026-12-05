@@ -93,7 +93,7 @@ export default function Thread({ messages, turns, seller, customer, view, pendin
         );
       })}
       {pending}
-      {!visible.length && !pending && <p className="muted small" style={{ textAlign: "center", margin: "18px 0" }}>No messages yet.</p>}
+      {!visible.length && !pending && <p className="muted small thread-empty" style={{ textAlign: "center", margin: "18px 0" }}>No messages yet.</p>}
     </div>
   );
 }

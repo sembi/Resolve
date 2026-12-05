@@ -18,6 +18,26 @@ function Outcome({ r }: { r: ArmResult }) {
   return <div className="muted">{o.reason}</div>;
 }
 
+/** Headline result of the latest case B pair, side by side: "Needs Operations" vs "Verified $2 charge". */
+function pairOutcome(pair: Run[]) {
+  if (pair.length !== 2) return null;
+  const label = (r?: Run) => {
+    const o = r?.result?.outcome;
+    if (!o) return "Not run";
+    if (o.kind === "needs_operations") return "Needs Operations";
+    if (o.kind === "identity_hold") return "On hold · customer match";
+    if (o.kind === "decided") return o.allowed_minor === 0 ? `Credit ${usd(o.billed_minor)} after approval` : `Verified ${usd(o.allowed_minor)} charge`;
+    return o.kind;
+  };
+  const off = pair.find((p) => p.arm === "off"), on = pair.find((p) => p.arm === "on");
+  return (
+    <div className="side-by-side">
+      <div className="card flat" style={{ margin: 0 }}><div className="card-b"><div className="tiny muted">Without the finding</div><b>{label(off)}</b></div></div>
+      <div className="card flat" style={{ margin: 0 }}><div className="card-b"><div className="tiny muted">With the finding</div><b>{label(on)}</b></div></div>
+    </div>
+  );
+}
+
 function ArmView({ run, title }: { run: Run; title: string }) {
   const [open, setOpen] = useState<unknown>(null);
   const r = run.result;
@@ -33,13 +53,15 @@ function ArmView({ run, title }: { run: Run; title: string }) {
           <blockquote className="lquote">{r.answer.text}</blockquote>
           {!r.answer.guard.passed && <p className="tiny err">Guard: {r.answer.guard.problems.join("; ")}</p>}
         </div>
-        <div className="small"><b>Reviewed finding used:</b> {r.finding_used ? <>yes · <span className="mono">reviewed_fact:{r.finding_used.id}</span> (cited: {r.answer.cited.includes("R1") ? "yes" : "no"})</> : "none"}</div>
         {r.outcome.kind === "needs_operations" && <div className="small"><b>Request to Operations:</b> {r.outcome.question}<div className="tiny muted">{r.outcome.reason}</div></div>}
+        <details className="disc"><summary>Show proof <span className="muted small">finding, versions, raw records</span></summary><div className="db stack">
+        <div className="small"><b>Reviewed finding used:</b> {r.finding_used ? <>yes · <span className="mono">reviewed_fact:{r.finding_used.id}</span> (cited: {r.answer.cited.includes("R1") ? "yes" : "no"})</> : "none"}</div>
         {r.checks.length > 0 && <ul className="tiny checks">{r.checks.map((c) => <li key={c.label} className={c.ok ? "ok" : "bad"}>{c.ok ? "✓" : "✗"} {c.label}</li>)}</ul>}
         <div className="tiny"><b>Reads</b> ({r.identity.status === "verified" ? `workspace verified via ${r.identity.via}` : "identity hold: no scoped reads"})
           <ul>{r.reads.map((x) => <li key={x.source + x.key}><button className="ghost tiny" onClick={() => setOpen(open === x ? null : x)}>{x.source} · {x.key}</button> <span className="muted">{x.summary}</span>{open === x && <pre className="mono tiny">{JSON.stringify(x.record, null, 2)}</pre>}</li>)}</ul>
         </div>
         <details className="tiny"><summary>Facts given to the model ({r.facts.length})</summary><ul>{r.facts.map((f) => <li key={f.id}><b>{f.id}</b> {f.text} <span className="mono faint">{f.source}</span></li>)}</ul></details>
+        </div></details>
       </div>
     </section>
   );
@@ -66,6 +88,13 @@ export default function Learn({ vendor, cases, runs, findings, controls, missing
 
   return (
     <div className="stack">
+      <section className="card"><div className="card-b stack">
+        <h2>Can Resolve answer the next dispute without calling Operations again?</h2>
+        <p className="small">{finding?.status === "active"
+          ? <><b>Earlier case:</b> Operations showed Resolve where to find the final closer. Now the same kind of question arrives for another ticket.</>
+          : <><b>Earlier case:</b> Resolve could not tell who closed a ticket and asked Operations. Run case A, then answer as Operations.</>}</p>
+        {pairOutcome(pair)}
+      </div></section>
       <div className="status-line"><span className="pill p-sim dot">Simulated · sample records</span> Two December tickets whose closures were copied into Relaydesk by the <b>closure-sync</b> connector. The product record says <code>sync_service</code>, not who really closed them.</div>
       {missing.length > 0 && <p className="err small">Connect these demo sources first (Connect step): {missing.join(", ")}.</p>}
       {err && <p className="err small">{err}</p>}
@@ -112,8 +141,8 @@ export default function Learn({ vendor, cases, runs, findings, controls, missing
           </div>
           {pair.length === 2 && <div className="tiny muted">Run pair {pair[0].pair_key} · controls: {pair[0].controls.connector_upgraded_to ? `connector ${pair[0].controls.connector_upgraded_to}` : "connector v1"}{pair[0].controls.retract_act801 ? " · ACT-801 retracted" : ""}</div>}
           <div className="side-by-side">
-            {pair.filter((p) => p.arm === "off").map((p) => <ArmView key={p.id} run={p} title="Reviewed context OFF" />)}
-            {pair.filter((p) => p.arm === "on").map((p) => <ArmView key={p.id} run={p} title="Reviewed context ON" />)}
+            {pair.filter((p) => p.arm === "off").map((p) => <ArmView key={p.id} run={p} title="Without the reviewed finding" />)}
+            {pair.filter((p) => p.arm === "on").map((p) => <ArmView key={p.id} run={p} title="With the reviewed finding" />)}
           </div>
           {!pair.length && <p className="muted small">Not run yet. Confirm the finding in case A first to see a difference.</p>}
         </div>

@@ -39,12 +39,45 @@ export function baseFacts(ctx: EvidenceContext): Fact[] {
   const inv = ctx.result.invoice;
   const period = new Date(inv.period_start).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   const src = inv.stripe ? `stripe.invoice:${inv.stripe.invoice_id}` : `stripe.baseline:${inv.invoice_ref} (simulated)`;
+  const billedNoun = ctx.seller === "Relaydesk" ? "recorded ticket events" : "billing scans";
   const out: Fact[] = [
-    { id: "B1", text: `Invoice ${inv.invoice_ref} covers ${period}: ${inv.quantity.toLocaleString()} units at ${usd(inv.unit_amount_minor)} = ${usd(inv.line_amount_minor)}.`, source: src },
+    inv.kind === "reviewable_usage_draft"
+      ? { id: "B1", text: `The upcoming draft bill ${inv.invoice_ref} for ${period} (not issued yet) shows ${inv.quantity.toLocaleString()} ${billedNoun} at ${usd(inv.unit_amount_minor)} = ${usd(inv.line_amount_minor)}.`, source: src }
+      : { id: "B1", text: `Invoice ${inv.invoice_ref} covers ${period}: ${inv.quantity.toLocaleString()} ${billedNoun} at ${usd(inv.unit_amount_minor)} = ${usd(inv.line_amount_minor)}.`, source: src },
   ];
+  const rc = reconFact(ctx);
+  if (rc) out.push(rc);
   const rf = reviewedFact(ctx.result);
   if (rf) out.push({ ...rf, id: "B2" });
   return out;
+}
+
+const supportedNoun = (seller: string) => seller === "Relaydesk" ? "billable resolutions" : "signed deliveries";
+
+/**
+ * The AR reconciliation for amount questions, computed in code: the amount the bill shows, the amount the records and
+ * the agreement support, and whether the change is awaiting review or already applied. Present on every answer, so an
+ * amount-owed reply never has to rely on the planner having asked for it; the guard checks replies against it.
+ */
+export function reconFact(ctx: EvidenceContext): Fact | undefined {
+  const r = ctx.result, d = r.decision, m = ctx.money;
+  if (r.identity.status !== "verified" || d.billable_units == null || d.corrected_minor == null || !d.adjustment_minor) return;
+  const draft = r.invoice.kind === "reviewable_usage_draft";
+  const shown = d.original_minor - r.invoice.prior_credit_minor;
+  const sup = d.corrected_minor;
+  const cover = `${draft ? "Your agreement covers" : "The records support"} ${d.billable_units.toLocaleString()} ${supportedNoun(ctx.seller)} at ${usd(d.unit_amount_minor)} each, or ${usd(sup)}`;
+  const delta = usd(Math.abs(d.adjustment_minor));
+  const src = `AR reconciliation, case revision ${ctx.revision}`;
+  if (m.credit_posted_minor > 0) {
+    const text = draft
+      ? `The draft has been corrected to ${usd(sup)} (simulated; not issued yet). It showed ${usd(shown)} before the correction. ${cover}.`
+      : `The original invoice was ${usd(shown)}. ${cover}. The ${usd(m.credit_posted_minor)} credit has been posted${m.credit_simulated ? " (simulated)" : ""}.`;
+    return { id: "B3", text, source: src, recon: { displayed_minor: shown, supported_minor: sup, state: "applied", draft } };
+  }
+  const text = draft
+    ? `The draft shows ${usd(shown)}. ${cover}. The proposed ${delta} reduction is awaiting review.`
+    : `The invoice shows ${usd(shown)}. ${cover}. The proposed ${delta} credit is awaiting review.`;
+  return { id: "B3", text, source: src, recon: { displayed_minor: shown, supported_minor: sup, state: "pending", draft } };
 }
 
 /** When this revision's customer match reused a reviewed finding (re-checked against current sources), the model may cite it. */
@@ -70,9 +103,9 @@ function moneyFacts(ctx: EvidenceContext, prefix: string): Fact[] {
   const m = ctx.money;
   const sim = ctx.result.invoice.origin !== "stripe_live" ? " (simulated)" : "";
   const out: Fact[] = [];
-  if (m.credit_posted_minor > 0 && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `The billing team approved a simulated reduction of ${usd(m.credit_posted_minor)} to this upcoming bill (no real billing write); it has not been issued yet and is set to ${usd(d.corrected_minor ?? 0)} instead of ${usd(d.original_minor)}.`, source: "approvals (simulated)" });
+  if (m.credit_posted_minor > 0 && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `The draft has been corrected to ${usd(d.corrected_minor ?? 0)} (simulated): the billing team approved the ${usd(m.credit_posted_minor)} reduction. It showed ${usd(d.original_minor)} before and has not been issued yet.`, source: "approvals (simulated)" });
   else if (m.credit_posted_minor > 0) out.push({ id: `${prefix}1`, text: `A credit of ${usd(m.credit_posted_minor)} has been posted${m.credit_simulated ? " (simulated)" : ""}; the balance due is now ${usd(m.balance_minor)}.`, source: "approvals + invoice after-state" });
-  else if (m.credit_pending && d.adjustment_minor && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `A reduction of ${usd(Math.abs(d.adjustment_minor))} to this upcoming bill is proposed and waiting for approval by the billing team${sim}. The bill has not been issued yet; if approved it will be ${usd(d.corrected_minor ?? 0)}.`, source: `case revision ${ctx.revision}` });
+  else if (m.credit_pending && d.adjustment_minor && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `The draft shows ${usd(d.original_minor)}. A reduction of ${usd(Math.abs(d.adjustment_minor))} is proposed and awaiting review by the billing team${sim}; the bill has not been issued yet. If approved, the draft will be ${usd(d.corrected_minor ?? 0)}.`, source: `case revision ${ctx.revision}` });
   else if (m.credit_pending && d.adjustment_minor) {
     const due = ctx.result.invoice.amount_remaining_minor;
     const after = d.remaining_after_minor ?? due - Math.abs(d.adjustment_minor);

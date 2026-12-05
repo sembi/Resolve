@@ -33,6 +33,8 @@ export default function Composer({ token, suggestions, seller, disabled }: { tok
   if (disabled) return <div className="status-line">{disabled}</div>;
   return (
     <div className="composer-wrap">
+      {/* The thread above is server-rendered; hide its empty state as soon as a message is on its way. */}
+      {(busy || sent) && <style>{".thread-empty{display:none}"}</style>}
       {busy && sent && <div className="chat" style={{ marginBottom: 12 }}>
         <div className="msg mine"><div className="msg-meta"><b>You</b></div><div className="msg-body">{sent}</div></div>
         <div className="msg theirs assistant"><div className="msg-meta"><span className="avatar"><Icon name="sparkle" size={12} /></span><b>{seller} Billing Assistant</b></div>

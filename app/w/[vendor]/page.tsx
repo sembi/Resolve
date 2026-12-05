@@ -10,7 +10,7 @@ import { currentJudge, isVendor, VENDORS } from "@/lib/judges";
 import { CONNECTORS, ensureWorkspace, isStep, linkedNames, primaryCase, setStep, STEPS, type Step } from "@/lib/workspaces";
 import { turnsFor } from "@/lib/assistant/turn";
 import { getCase, latestResult } from "@/lib/cases";
-import { poolSummary } from "@/lib/stripe/pool";
+import { sandboxAvailable } from "@/lib/stripe/pool";
 import { q } from "@/lib/db/pool";
 import { findings } from "@/lib/experiment";
 
@@ -34,15 +34,15 @@ export default async function Workspace({ params, searchParams }: { params: Prom
 
   let body: React.ReactNode = null;
   if (step === "connect") {
-    const pool = vendor === "relaydesk" ? await poolSummary() : null;
+    const avail = vendor === "relaydesk" ? await sandboxAvailable().catch(() => ({ ok: false })) : null;
     const views: ConnectorView[] = await Promise.all(CONNECTORS[vendor].map(async (c) => {
       const connected = !!ws.connections[c.key];
       const note = c.key === "stripe" && vendor === "relaydesk"
-        ? (pc.stripe_binding ? "Stripe sandbox: a real test-mode invoice is bound to your conversation." : pool?.stripe_configured ? `Stripe sandbox: ${pool.ready} prepared invoice${pool.ready === 1 ? "" : "s"} available; one is reserved for you when you open AR. The records below are the fixture copy.` : "Stripe sandbox: not configured on this deployment, so the bill is simulated.")
+        ? (pc.stripe_binding ? "Stripe sandbox: your own test-mode invoice is attached to this conversation." : pc.mode !== "live" ? "Sample data for this run: card payment is unavailable." : avail?.ok ? "Stripe sandbox: your private test invoice is reserved or being prepared; it is attached when you review as AR. The records below are the fixture copy." : "Practice the correction with sample data. Card payment is unavailable for this run.")
         : undefined;
       return { key: c.key, label: c.label, system: c.system, description: c.description, connected, note, counts: connected && c.counts ? await c.counts() : [], examples: connected ? await c.examples() : [] };
     }));
-    body = <Connect vendor={vendor} connectors={views} linked={await linkedNames(vendor)} nextHref={`/w/${vendor}?step=buyer`} />;
+    body = <Connect vendor={vendor} connectors={views} linked={await linkedNames(vendor)} nextHref={`/buyer/${pc.token}`} />;
   } else if (step === "buyer") {
     const turns = await turnsFor(pc.id);
     const rep = await q<{ turn: string; n: string }>("SELECT detail->>'turn' turn, count(*) n FROM audit_log WHERE case_id=$1 AND action='assistant_replay' GROUP BY 1", [pc.id]);
@@ -61,7 +61,7 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   } else if (step === "ar") {
     const c = await getCase(pc.id);
     const latest = await latestResult(pc.id);
-    body = <CaseView id={pc.id} back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
+    body = <CaseView id={pc.id} decisionFirst back={{ href: `/w/${vendor}?step=buyer`, label: "Buyer invoice" }}
       extra={<>
         <SandboxPanel caseId={pc.id} bound={!!c?.stripe_binding} mode={c?.mode ?? "simulation"} invoiceNumber={latest?.result.invoice.stripe?.number} />
         {vendor === "relaydesk" && (await findings(ws.id)).slice(0, 1).map((f) => (

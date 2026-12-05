@@ -18,7 +18,9 @@ export interface Plan {
 }
 
 /** One verified fact the reply may state. `source` is a native record reference (source:key@version). */
-export interface Fact { id: string; text: string; source: string }
+/** The AR reconciliation behind a payable amount: what the bill shows, what the records support, and the change state. */
+export interface Recon { displayed_minor: number; supported_minor: number; state: "pending" | "applied"; draft: boolean }
+export interface Fact { id: string; text: string; source: string; recon?: Recon }
 
 export interface EvidenceResult {
   request: EvidenceRequest;

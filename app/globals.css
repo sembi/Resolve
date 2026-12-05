@@ -471,3 +471,10 @@ button.link:hover { background: none; color: var(--accent-2); }
 .fedge .farrow { color: var(--muted); font-weight: 700; }
 .chk label { display: inline-flex; align-items: center; gap: 6px; } .chk input[type=checkbox], .chk input[type=radio] { width: auto; height: auto; margin: 0; box-shadow: none; padding: 0; }
 .fedge { border: 0; padding: 0; margin-left: 0; }
+
+/* ---------- Decision-first AR summary (judge view) ---------- */
+.dc-sum { display: flex; gap: 28px; margin: 10px 0 6px; }
+.dc-sum > div { display: flex; flex-direction: column; gap: 2px; }
+.dc-sum b { font-size: 22px; letter-spacing: -0.01em; }
+.dc-reasons { margin: 6px 0 10px; padding-left: 18px; font-size: 14px; }
+.dc-reasons li { margin: 3px 0; }
