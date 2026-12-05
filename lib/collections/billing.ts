@@ -29,7 +29,7 @@ export async function recordInvestigation(
     SELECT $1,$2,$3,CASE WHEN
     (SELECT count(*) FROM resolve_pack_orders WHERE workspace_id=$2 AND fulfilled)*5 >
     (SELECT count(*) FROM investigation_usage WHERE workspace_id=$2 AND kind='prepaid')
-    THEN 'prepaid' ELSE 'demo' END ON CONFLICT (case_id) DO NOTHING`,
+    THEN 'prepaid' WHEN EXISTS (SELECT 1 FROM resolve_meter_plans WHERE workspace_id=$2 AND subscription_id IS NOT NULL) THEN 'metered' ELSE 'demo' END ON CONFLICT (case_id) DO NOTHING`,
     [caseId, ws, revision],
   );
 }
@@ -41,6 +41,7 @@ export async function startPack(
 ) {
   if (!/^[a-zA-Z0-9-]{16,64}$/.test(key))
     throw new Error("Invalid purchase key.");
+  if((await q("SELECT 1 FROM resolve_meter_plans WHERE workspace_id=$1 AND subscription_id IS NOT NULL",[ws])).length) throw new Error("This workspace already bills monthly for usage.");
   await requireVerifiedAccount();
   const order = ws + ":" + key;
   await q(

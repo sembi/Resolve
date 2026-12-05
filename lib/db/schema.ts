@@ -1,5 +1,5 @@
 /** Idempotent schema. Run from the protected /setup page ("Migrate database"). */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS schema_meta (id int PRIMARY KEY, version int NOT NULL, migrated_at timestamptz NOT NULL DEFAULT now());
 
@@ -317,6 +317,20 @@ CREATE TABLE IF NOT EXISTS investigation_usage (
   case_id text PRIMARY KEY REFERENCES cases(id), workspace_id text NOT NULL REFERENCES workspaces(id),
   kind text NOT NULL CHECK (kind IN ('demo','prepaid')), revision integer NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS resolve_meter_plans (
+  workspace_id text PRIMARY KEY REFERENCES workspaces(id), account_id text NOT NULL,
+  customer_id text UNIQUE, subscription_id text UNIQUE, price_id text NOT NULL, meter_id text NOT NULL,
+  evidence jsonb, updated_at timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE investigation_usage DROP CONSTRAINT IF EXISTS investigation_usage_kind_check;
+ALTER TABLE investigation_usage ADD CONSTRAINT investigation_usage_kind_check CHECK(kind IN ('prepaid','demo','metered'));
+ALTER TABLE investigation_usage ADD COLUMN IF NOT EXISTS attempted_at timestamptz;
+ALTER TABLE investigation_usage ADD COLUMN IF NOT EXISTS reported_at timestamptz;
+CREATE TABLE IF NOT EXISTS resolve_cash_demo (
+ workspace_id text PRIMARY KEY REFERENCES workspaces(id), account_id text NOT NULL,
+ customer_id text UNIQUE, invoice_id text UNIQUE, funding_started timestamptz,
+ funding_id text, evidence jsonb, checked_at timestamptz
 );
 CREATE TABLE IF NOT EXISTS collection_ledgers (
   case_id text PRIMARY KEY REFERENCES cases(id), snapshot jsonb NOT NULL

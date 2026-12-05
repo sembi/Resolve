@@ -1,3 +1,4 @@
+import portalRecords from "../fixtures/collections/portal.json";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -17,6 +18,11 @@ export type Step = (typeof STEPS)[number];
 export const isStep = (s: unknown): s is Step => STEPS.includes(s as Step);
 
 export interface Workspace { id: string; judge_id: string; vendor: Vendor; connections: Record<string, string>; last_step: Step; experiment: Record<string, unknown>; created_at: string }
+
+/** Returning AR staff start with the active collection queue. New workspaces connect sources first. */
+export function workspaceHome(ws:Workspace):Step {
+  return ws.connections.stripe && (ws.vendor==="tideway" || (ws.connections.erp && ws.connections.inbox)) ? "collect" : "connect";
+}
 
 /** Get or create the judge's private workspace for one vendor, with its own copy of that vendor's showcase thread. */
 export async function ensureWorkspace(judge: Judge, vendor: Vendor): Promise<{ ws: Workspace; caseId: string }> {
@@ -68,6 +74,9 @@ const inbox = (seller: string, ref: string): Connector => ({
 
 const RELAYDESK: Connector[] = [
   inbox("Relaydesk", "INV-NQ-11"),
+  {key:"portal",label:"Buyer AP portal",system:"Supplier portal",sources:[],description:"Sample supplier-side receipt checks, approval statuses and disputes scoped to a buyer account.",
+    counts:async()=>[{label:"receipt lookups",n:portalRecords.checks.length}],
+    examples:async()=>portalRecords.checks.map(r=>({title:r.invoice, subtitle:"Successful lookup · no receipt found",source:"Buyer AP portal",row_key:r.id,record:r}))},
   { key: "stripe", label: "Stripe Billing", system: "Billing", sources: ["stripe.baseline"], description: "Invoice events, customers and ERP metadata, subscription prices, meter totals, credits, retry dates, payment allocations and available customer cash. Inspect the bound sandbox invoice from Collections.",
     counts: async () => [{ label: "invoices", n: await count("stripe.baseline", "data->>'meter_name'='ticket_outcome'") }],
     examples: async () => { const r = await one("stripe.baseline", "INV-NQ-11"); return r ? [{ title: `${r.data.display_label} · ${r.row_key}`, subtitle: `${Number(r.data.quantity).toLocaleString()} recorded events × $${(Number(r.data.unit_amount_minor) / 100).toFixed(2)} · ${r.data.status}`, source: r.source, row_key: r.row_key, record: r.data }] : []; } },

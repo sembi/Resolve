@@ -1,3 +1,4 @@
+import { reportUsage } from "@/lib/collections/meter";
 import { timingSafeEqual } from "node:crypto";
 import { q } from "@/lib/db/pool";
 import { refreshBoundLedger } from "@/lib/collections/stripe-sources";
@@ -25,6 +26,8 @@ export async function GET(req: Request) {
   const results = await Promise.allSettled(
     due.map((r) => refreshBoundLedger(r.invoice)),
   );
-  const failed = results.filter((r) => r.status === "rejected").length;
-  return json({ checked: results.length - failed, failed }, failed ? 503 : 200);
+  const pending = await q<{workspace_id:string}>("SELECT DISTINCT workspace_id FROM investigation_usage WHERE kind='metered' AND reported_at IS NULL AND (attempted_at IS NULL OR attempted_at>now()-interval '23 hours') LIMIT 5");
+  const metering = await Promise.allSettled(pending.map(p=>reportUsage(p.workspace_id)));
+  const failed = metering.filter(r=>r.status==="rejected").length + results.filter((r) => r.status === "rejected").length;
+  return json({ checked: results.filter(r=>r.status==="fulfilled").length, meteringWorkspaces: pending.length, failed }, failed ? 503 : 200);
 }
