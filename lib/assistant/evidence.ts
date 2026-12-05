@@ -39,9 +39,19 @@ export function baseFacts(ctx: EvidenceContext): Fact[] {
   const inv = ctx.result.invoice;
   const period = new Date(inv.period_start).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   const src = inv.stripe ? `stripe.invoice:${inv.stripe.invoice_id}` : `stripe.baseline:${inv.invoice_ref} (simulated)`;
-  return [
+  const out: Fact[] = [
     { id: "B1", text: `Invoice ${inv.invoice_ref} covers ${period}: ${inv.quantity.toLocaleString()} units at ${usd(inv.unit_amount_minor)} = ${usd(inv.line_amount_minor)}.`, source: src },
   ];
+  const rf = reviewedFact(ctx.result);
+  if (rf) out.push({ ...rf, id: "B2" });
+  return out;
+}
+
+/** When this revision's customer match reused a reviewed finding (re-checked against current sources), the model may cite it. */
+function reviewedFact(r: CaseResult): Fact | undefined {
+  const m = r.memory;
+  if (m?.outcome !== "reused" || !m.fact_id || r.identity.status !== "verified") return;
+  return { id: "R1", text: `This account match was confirmed by a billing reviewer in an earlier case and re-checked today against the current signed agreement${r.identity.agreement ? ` ${r.identity.agreement.document_id}` : ""}.`, source: `reviewed_fact:${m.fact_id}` };
 }
 
 function clauseMap(r: CaseResult) {
@@ -60,9 +70,15 @@ function moneyFacts(ctx: EvidenceContext, prefix: string): Fact[] {
   const m = ctx.money;
   const sim = ctx.result.invoice.origin !== "stripe_live" ? " (simulated)" : "";
   const out: Fact[] = [];
-  if (m.credit_posted_minor > 0) out.push({ id: `${prefix}1`, text: `A credit of ${usd(m.credit_posted_minor)} has been posted${m.credit_simulated ? " (simulated)" : ""}; the balance due is now ${usd(m.balance_minor)}.`, source: "approvals + invoice after-state" });
+  if (m.credit_posted_minor > 0 && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `The billing team approved a simulated reduction of ${usd(m.credit_posted_minor)} to this upcoming bill (no real billing write); it has not been issued yet and is set to ${usd(d.corrected_minor ?? 0)} instead of ${usd(d.original_minor)}.`, source: "approvals (simulated)" });
+  else if (m.credit_posted_minor > 0) out.push({ id: `${prefix}1`, text: `A credit of ${usd(m.credit_posted_minor)} has been posted${m.credit_simulated ? " (simulated)" : ""}; the balance due is now ${usd(m.balance_minor)}.`, source: "approvals + invoice after-state" });
   else if (m.credit_pending && d.adjustment_minor && d.outcome === "propose_draft_reduction") out.push({ id: `${prefix}1`, text: `A reduction of ${usd(Math.abs(d.adjustment_minor))} to this upcoming bill is proposed and waiting for approval by the billing team${sim}. The bill has not been issued yet; if approved it will be ${usd(d.corrected_minor ?? 0)}.`, source: `case revision ${ctx.revision}` });
-  else if (m.credit_pending && d.adjustment_minor) out.push({ id: `${prefix}1`, text: `A credit of ${usd(Math.abs(d.adjustment_minor))} is proposed and waiting for approval by the billing team${sim}. Until then the invoice still shows ${usd(ctx.result.invoice.amount_remaining_minor)} due.`, source: `case revision ${ctx.revision}` });
+  else if (m.credit_pending && d.adjustment_minor) {
+    const due = ctx.result.invoice.amount_remaining_minor;
+    const after = d.remaining_after_minor ?? due - Math.abs(d.adjustment_minor);
+    out.push({ id: `${prefix}1`, text: `A credit of ${usd(Math.abs(d.adjustment_minor))} is proposed and waiting for approval by the billing team${sim}. Until then the invoice still shows ${usd(due)} due.`, source: `case revision ${ctx.revision}` });
+    out.push({ id: `${prefix}3`, text: `If the ${usd(Math.abs(d.adjustment_minor))} credit is approved and posted, the balance would be ${usd(after)}.`, source: `computed from invoice ${ctx.result.invoice.invoice_ref} and case revision ${ctx.revision}` });
+  }
   else if (d.outcome === "explain_no_change") out.push({ id: `${prefix}1`, text: `No further credit applies: the current charge of ${usd(d.original_minor - ctx.result.invoice.prior_credit_minor)} is supported.`, source: `case revision ${ctx.revision}` });
   if (m.paid) out.push({ id: `${prefix}2`, text: "The invoice has been paid.", source: "payments (verified)" });
   return out;
@@ -122,6 +138,8 @@ export async function executeEvidence(reqs: EvidenceRequest[], ctx: EvidenceCont
         const place = ctx.seller === "Relaydesk" ? "workspace" : "site";
         const others = id.candidates.filter((c) => c.verdict === "excluded").length;
         const facts: Fact[] = [{ id: fid(), text: `This bill counts only ${noun} from the ${place} covered by your signed agreement ${id.agreement.document_id} for ${r.invoice.customer_label}.`, source: `contracts.document:${id.agreement.document_id}; ${id.scope?.via ?? ""}` }];
+        const rf = reviewedFact(r);
+        if (rf) facts.push({ ...rf, id: fid() });
         if (others) facts.push({ id: fid(), text: `${others === 1 ? "Another similarly named " + place + " is" : `${others} similarly named ${place}s are`} covered by a separately signed agreement, so ${others === 1 ? "its" : "their"} ${noun} were not counted on this bill.`, source: "contracts.document (other agreement); provisioning records" });
         out.push({ request: req, ok: true, activity: `Checked which ${place} agreement ${id.agreement.document_id} covers`, facts });
       } else if (req.kind === "invoice_status") {

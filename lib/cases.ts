@@ -244,7 +244,8 @@ export async function approve(caseId: string, revision: number, actor: string) {
     const detail = { simulated: true, note: d.outcome === "propose_draft_reduction" ? `SIMULATED: draft ${r.invoice.invoice_ref} corrected from ${usd(d.original_minor)} to ${usd(d.corrected_minor!)}; finalization and payment are separate steps.` : `SIMULATED: credit of ${usd(amount)} recorded; no Stripe write.`, corrected_minor: d.corrected_minor };
     await q("UPDATE approvals SET status='simulated_applied', detail=$2 WHERE idempotency_key=$1", [key, JSON.stringify(detail)]);
     await q("UPDATE cases SET status='adjusted', updated_at=now() WHERE id=$1", [caseId]);
-    await postSystem(caseId, `simcredit:${key}`, `Credit posted (simulated) · ${usd(amount)} · balance now ${usd(r.invoice.amount_remaining_minor - amount)}`, { kind: "credit", simulated: true, amount, amount_remaining: r.invoice.amount_remaining_minor - amount });
+    if (d.outcome === "propose_draft_reduction") await postSystem(caseId, `simcredit:${key}`, `Upcoming bill reduced (simulated) · ${usd(amount)} · ${r.invoice.invoice_ref} set to ${usd(d.corrected_minor!)}, not yet issued`, { kind: "reduction", simulated: true, amount, corrected_minor: d.corrected_minor });
+    else await postSystem(caseId, `simcredit:${key}`, `Credit posted (simulated) · ${usd(amount)} · balance now ${usd(r.invoice.amount_remaining_minor - amount)}`, { kind: "credit", simulated: true, amount, amount_remaining: r.invoice.amount_remaining_minor - amount });
     return { replay: false, status: "simulated_applied", credit_note_id: null, detail };
   }
 
