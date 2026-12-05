@@ -230,7 +230,10 @@ export async function approve(caseId: string, revision: number, actor: string) {
   if (!c) throw new ApprovalError("Unknown case");
   const key = `resolve-${caseId}-rev${revision}`;
   const existing = (await q<{ status: string; credit_note_id: string | null; detail: unknown }>("SELECT status, credit_note_id, detail FROM approvals WHERE idempotency_key=$1", [key]))[0];
-  if (existing && existing.status !== "failed") return { replay: true, ...existing };
+  if (existing && existing.status !== "failed") {
+    await audit(caseId, actor, "approve_replay", { revision, idempotency_key: key, status: existing.status });
+    return { replay: true, ...existing };
+  }
 
   const latest = await latestResult(caseId);
   if (!latest || latest.revision !== revision) throw new ApprovalError(`Revision ${revision} is not the latest (${latest?.revision}). Review the current revision.`);

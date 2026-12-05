@@ -18,6 +18,8 @@ import { decisionTrace } from "@/lib/trace";
 import { sandboxAvailable } from "@/lib/stripe/pool";
 import Trace from "../Trace";
 import Icon from "../Icon";
+import StripeActivity from "../StripeActivity";
+import { stripeActivity } from "@/lib/stripe/activity";
 import { fixtureInvoice } from "@/lib/engine/run";
 import { PgStore } from "@/lib/db/pgStore";
 import { VENDORS } from "@/lib/judges";
@@ -120,7 +122,7 @@ export default async function Worklist({
           <span>{account.used} investigation{account.used === 1 ? "" : "s"} used{account.demo ? ` · ${account.demo} free` : ""}</span>
         </a>
         {ws.vendor === "relaydesk" && (live
-          ? <div className="stat ok"><small>Stripe test invoice</small><b className="b-sm">Ready</b><span>{c.stripe_binding?.invoice_id ? <span className="mono">{c.stripe_binding.invoice_id}</span> : null}</span></div>
+          ? <a className="stat ok" href={`${link("ar")}#stripe-activity`}><small>Stripe test invoice</small><b className="b-sm">Ready</b><span>{c.stripe_binding?.invoice_id ? <span className="mono">{c.stripe_binding.invoice_id}</span> : null}</span></a>
           : c.mode === "live" && sandbox.ok ? <div className="stat"><small>Stripe test invoice</small><b className="b-sm"><span className="spin" /> Preparing</b><span>About 2–5 minutes · attached on review</span></div>
           : <div className="stat"><small>Stripe test invoice</small><b className="b-sm">Sample data</b><span>Card payment unavailable here</span></div>)}
       </div>}
@@ -138,113 +140,6 @@ export default async function Worklist({
         </section>
       )}
       {connected && ws.vendor==="relaydesk" && !fullQueue && <p className="small">Monitoring the Stripe invoice below. <a href={link("connect")}>Add NetSuite and a messaging source</a> to see collection follow-ups across customers.</p>}
-      {samples && (
-        <section className="card">
-          <div className="card-b stack">
-            <div className="sec-h">
-              <div><h2>Follow-ups</h2><p className="small muted">Resolve checks buyer AP status, payment promises, scheduled retries and incoming funds. Reminder drafts stay in this workspace.</p></div>
-              <span className="pill p-sim">Simulated · {samples.today}</span>
-            </div>
-            <div className="tablewrap"><table className="dt">
-              <thead><tr><th>Customer</th><th>Invoice</th><th className="num">Open</th><th>Next action</th><th>Why</th></tr></thead>
-              <tbody>{samples.watches.map(({ fact, decision }) => (
-                <tr key={fact.invoice}>
-                  <td><span className="cust"><span className="acct-mark xs">{fact.customer[0]}</span><b>{fact.customer}</b></span></td>
-                  <td className="mono small">{fact.invoice}</td>
-                  <td className="num">{money(fact.balance)}</td>
-                  <td><span className={`pill dot ${({ remind: "p-info", wait: "p-neutral", closed: "p-ok" } as Record<string, string>)[decision.action] ?? "p-warn"}`}>{decision.action === "remind" ? "Reminder drafted" : decision.title}</span></td>
-                  <td className="small muted">{decision.why} {decision.next && <>Next check {decision.next}.</>}</td>
-                </tr>
-              ))}</tbody>
-            </table></div>
-            <div className="row">
-              {!samples.promised &&
-                !samples.advanced &&
-                action("promise", "Receive Linden’s promise to pay")}
-              {!samples.advanced && action("advance", "Advance to Dec 8")}
-            </div>
-            {ws.connections.portal ? (
-              <>
-                <details>
-                  <summary>Harbor Press · no receipt in its AP portal</summary>
-                  {samples.lookupRows.map(({ invoice, check, title }) => (
-                    <div className="watch-row" key={invoice.id}>
-                      <div>
-                        <b>{invoice.id}</b>
-                        <div className="tiny muted">
-                          {money(invoice.balance)} · portal lookup {check.id}
-                        </div>
-                      </div>
-                      <b>{title}</b>
-                    </div>
-                  ))}
-                  <p className="small">
-                    The portal lookup succeeded. Harbor has no receipt for this
-                    invoice. How does your team handle this buyer?
-                  </p>
-                  <div className="row">
-                    {samples.preference !== "draft" &&
-                      action(
-                        "teach_draft",
-                        "Remember: prepare a resend for Harbor",
-                      )}
-                    {samples.preference !== "wait" &&
-                      action("teach_wait", "Remember: wait for Harbor AP")}
-                    {samples.preference &&
-                      action("forget", "Withdraw instruction")}
-                  </div>
-                  {!samples.events.some((e) => e.key === "next_bill") &&
-                    action("next_bill", "Check Harbor’s next invoice")}
-                </details>
-                {samples.portalReason && (
-                  <details>
-                    <summary>South Pier · track the buyer’s AP status</summary>
-                    <p className="small">
-                      Initial submission rejected: {samples.portalReason}.
-                      Latest portal status:{" "}
-                      <b>{samples.portalStage.replace("_", " ")}</b>. The $3,400
-                      receivable stays open until cash is applied.
-                    </p>
-                    {samples.nextStage &&
-                      action(
-                        samples.nextStage,
-                        "Receive AP update: " +
-                          samples.nextStage.replace("_", " "),
-                      )}
-                  </details>
-                )}
-              </>
-            ) : (
-              <a href={link("connect")}>Connect the sample buyer AP portal</a>
-            )}
-            <details>
-              <summary>Fern Coast says it already paid two invoices</summary>
-              <p className="small">
-                Remittance {samples.advice.transfer_reference} allocates{" "}
-                {samples.advice.allocations
-                  .map((a) => money(a.amount_minor) + " to " + a.invoice_ref)
-                  .join(" and ")}
-                .{" "}
-                {samples.applied
-                  ? "Resolve automatically applied the matching transfer. The sample ledger shows both allocations."
-                  : samples.funded
-                    ? "The transfer has settled. Its allocation needs AR review."
-                    : "A remittance email arrived. Resolve is watching for the funds."}
-              </p>
-              {!samples.funded &&
-                action("bank", "Receive sample bank settlement")}
-            </details>
-            <details>
-              <summary>Decision and reminder history</summary>
-              {samples.events.map((e) => (
-                <p className="small" key={e.key}>
-                  {e.detail}
-                </p>
-              ))}
-            </details>
-          </div>
-        </section>
-      )}
       {connected && base && (
         <section className="card">
           <div className="card-h"><div><h2>{ws.vendor === "relaydesk" ? "Disputed invoices" : "Upcoming bills"}</h2><p>{ws.vendor === "relaydesk" ? "Buyer questions pause collection while Resolve checks the evidence." : "Check billable deliveries before the bill is issued."}</p></div></div>
@@ -274,6 +169,7 @@ export default async function Worklist({
                   ? "North Quay can ask whether employee-closed tickets belong on its bill. A question pauses collection while Resolve checks the evidence."
                   : "Harborlight can check which linen deliveries are billable before the draft is issued.")}
             </p>
+            {ws.vendor === "relaydesk" && <a href={link("ar")} className="sa-link"><StripeActivity a={await stripeActivity(caseId)} compact /></a>}
             {latest && <Trace steps={decisionTrace(latest.result, approvals, latest.result.invoice.stripe ? await paymentsFor(latest.result.invoice.stripe.invoice_id) : [])} />}
             {<QuestionLab complete={!missing.length} caseId={caseId} token={token} vendor={ws.vendor} buyer={vendor.buyer} prior={previousTurn?{id:Number(previousTurn.id),question:previousTurn.question,reply:previousTurn.reply!,status:previousTurn.status,by:previousTurn.by}:undefined} pair={storedPair?.arms??[]}/>} {missing.length>0 && <p><a href={link("connect")}>Connect supporting records</a> to verify the work behind the invoice. Needed: {missing.join(", ")}.</p>}
             {samples && (
@@ -377,6 +273,113 @@ export default async function Worklist({
                   ))}
                 </>
               )}
+            </details>
+          </div>
+        </section>
+      )}
+      {samples && (
+        <section className="card">
+          <div className="card-b stack">
+            <div className="sec-h">
+              <div><h2>Follow-ups</h2><p className="small muted">Resolve checks buyer AP status, payment promises, scheduled retries and incoming funds. Reminder drafts stay in this workspace.</p></div>
+              <span className="pill p-sim">Simulated · {samples.today}</span>
+            </div>
+            <div className="tablewrap"><table className="dt">
+              <thead><tr><th>Customer</th><th>Invoice</th><th className="num">Open</th><th>Next action</th><th>Why</th></tr></thead>
+              <tbody>{samples.watches.map(({ fact, decision }) => (
+                <tr key={fact.invoice}>
+                  <td><span className="cust"><span className="acct-mark xs">{fact.customer[0]}</span><b>{fact.customer}</b></span></td>
+                  <td className="mono small">{fact.invoice}</td>
+                  <td className="num">{money(fact.balance)}</td>
+                  <td><span className={`pill dot ${({ remind: "p-info", wait: "p-neutral", closed: "p-ok" } as Record<string, string>)[decision.action] ?? "p-warn"}`}>{decision.action === "remind" ? "Reminder drafted" : decision.title}</span></td>
+                  <td className="small muted">{decision.why} {decision.next && <>Next check {decision.next}.</>}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+            <div className="row">
+              {!samples.promised &&
+                !samples.advanced &&
+                action("promise", "Receive Linden’s promise to pay")}
+              {!samples.advanced && action("advance", "Advance to Dec 8")}
+            </div>
+            {ws.connections.portal ? (
+              <>
+                <details>
+                  <summary>Harbor Press · no receipt in its AP portal</summary>
+                  {samples.lookupRows.map(({ invoice, check, title }) => (
+                    <div className="watch-row" key={invoice.id}>
+                      <div>
+                        <b>{invoice.id}</b>
+                        <div className="tiny muted">
+                          {money(invoice.balance)} · portal lookup {check.id}
+                        </div>
+                      </div>
+                      <b>{title}</b>
+                    </div>
+                  ))}
+                  <p className="small">
+                    The portal lookup succeeded. Harbor has no receipt for this
+                    invoice. How does your team handle this buyer?
+                  </p>
+                  <div className="row">
+                    {samples.preference !== "draft" &&
+                      action(
+                        "teach_draft",
+                        "Remember: prepare a resend for Harbor",
+                      )}
+                    {samples.preference !== "wait" &&
+                      action("teach_wait", "Remember: wait for Harbor AP")}
+                    {samples.preference &&
+                      action("forget", "Withdraw instruction")}
+                  </div>
+                  {!samples.events.some((e) => e.key === "next_bill") &&
+                    action("next_bill", "Check Harbor’s next invoice")}
+                </details>
+                {samples.portalReason && (
+                  <details>
+                    <summary>South Pier · track the buyer’s AP status</summary>
+                    <p className="small">
+                      Initial submission rejected: {samples.portalReason}.
+                      Latest portal status:{" "}
+                      <b>{samples.portalStage.replace("_", " ")}</b>. The $3,400
+                      receivable stays open until cash is applied.
+                    </p>
+                    {samples.nextStage &&
+                      action(
+                        samples.nextStage,
+                        "Receive AP update: " +
+                          samples.nextStage.replace("_", " "),
+                      )}
+                  </details>
+                )}
+              </>
+            ) : (
+              <a href={link("connect")}>Connect the sample buyer AP portal</a>
+            )}
+            <details>
+              <summary>Fern Coast says it already paid two invoices</summary>
+              <p className="small">
+                Remittance {samples.advice.transfer_reference} allocates{" "}
+                {samples.advice.allocations
+                  .map((a) => money(a.amount_minor) + " to " + a.invoice_ref)
+                  .join(" and ")}
+                .{" "}
+                {samples.applied
+                  ? "Resolve automatically applied the matching transfer. The sample ledger shows both allocations."
+                  : samples.funded
+                    ? "The transfer has settled. Its allocation needs AR review."
+                    : "A remittance email arrived. Resolve is watching for the funds."}
+              </p>
+              {!samples.funded &&
+                action("bank", "Receive sample bank settlement")}
+            </details>
+            <details>
+              <summary>Decision and reminder history</summary>
+              {samples.events.map((e) => (
+                <p className="small" key={e.key}>
+                  {e.detail}
+                </p>
+              ))}
             </details>
           </div>
         </section>

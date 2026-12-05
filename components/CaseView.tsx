@@ -65,7 +65,7 @@ function SourceRecords({ r }: { r: CaseResult }) {
 }
 
 /** One case: conversation, decision card and evidence drawers. Shared by the operator analyst page and a judge's AR step. */
-export default async function CaseView({ id, back, extra, decisionFirst }: { id: string; back: { href: string; label: string }; extra?: ReactNode; decisionFirst?: boolean }) {
+export default async function CaseView({ id, back, extra, after, decisionFirst }: { id: string; back: { href: string; label: string }; extra?: ReactNode; after?: ReactNode; decisionFirst?: boolean }) {
   const c = await getCase(id);
   if (!c) notFound();
   const [latest, events, approvals, messages, turns] = await Promise.all([latestResult(id), caseEvents(id), approvalsFor(id), messagesFor(id), turnsFor(id)]);
@@ -153,6 +153,7 @@ export default async function CaseView({ id, back, extra, decisionFirst }: { id:
                 {r && <p className="tiny faint" style={{ padding: "0 4px" }}>Revision {latest!.revision} · computed {when(r.computed_at)}{inv && <> · service period {day(inv.period_start)}</>}</p>}
               </aside>
             </div>
+            {after}
           </div>
         );
       })() : <div className="ws-grid">
