@@ -28,7 +28,8 @@ export default async function Workspace({ params, searchParams }: { params: Prom
   if (!judge) redirect("/");
   const { ws } = await ensureWorkspace(judge, vendor);
   const sp = await searchParams;
-  const step: Step = isStep(sp.step) ? sp.step : workspaceHome(ws);
+  if (!isStep(sp.step)) redirect(`/w/${vendor}?step=${workspaceHome(ws)}`);
+  const step: Step = sp.step;
   if (step !== ws.last_step) await setStep(ws.id, step);
   const v = VENDORS[vendor];
   const pc = (await primaryCase(ws.id))!;
