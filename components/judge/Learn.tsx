@@ -30,7 +30,7 @@ function ArmView({ run, title }: { run: Run; title: string }) {
         <Outcome r={r} />
         <div>
           <div className="tiny muted">Answer to the buyer · {r.answer.by === "openai" ? <>live model · returned <span className="mono">{r.answer.model_returned}</span></> : <>template from the same facts{r.answer.error ? ` · ${r.answer.error}` : r.answer.model_requested ? "" : " · OpenAI not configured"}</>} · {(r.answer.ms / 1000).toFixed(1)}s</div>
-          <blockquote className="quote">{r.answer.text}</blockquote>
+          <blockquote className="lquote">{r.answer.text}</blockquote>
           {!r.answer.guard.passed && <p className="tiny err">Guard: {r.answer.guard.problems.join("; ")}</p>}
         </div>
         <div className="small"><b>Reviewed finding used:</b> {r.finding_used ? <>yes · <span className="mono">reviewed_fact:{r.finding_used.id}</span> (cited: {r.answer.cited.includes("R1") ? "yes" : "no"})</> : "none"}</div>

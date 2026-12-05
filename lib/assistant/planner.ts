@@ -4,6 +4,8 @@ import { env } from "../env";
 import type { EvidenceRequest, Intent, Plan } from "./types";
 
 export interface PlanInput {
+  /** Model override (comparison arms); defaults to OPENAI_MODEL. */
+  model?: string;
   seller: string;
   invoice_ref: string;
   question: string;
@@ -74,7 +76,7 @@ const planJson = {
   },
 };
 
-const SYSTEM = `You plan evidence reads for a billing assistant answering a buyer about one invoice. You never answer the question yourself.
+export const PLANNER_SYSTEM = `You plan evidence reads for a billing assistant answering a buyer about one invoice. You never answer the question yourself.
 Pick at most 4 requests from this menu:
 - usage_summary: recount billed units for this invoice (counts, extra events, tickets closed by the buyer's employees, billable units, proposed or posted credit).
 - ticket_example: one ticket's billing events and final resolution. Use ticket_id when the buyer names or refers to a ticket already discussed (use the known ticket list for "that one", "it", "this ticket"). Otherwise use a selector.
@@ -85,12 +87,12 @@ Rules: For a first question disputing the bill, request usage_summary and the el
 
 export async function planTurn(p: PlanInput): Promise<Plan> {
   if (!aiConfigured()) return templatePlan(p, "OPENAI_API_KEY not set");
-  const model = env.openaiModel();
+  const model = p.model ?? env.openaiModel();
   try {
     const res = await openai().chat.completions.create({
       model,
       messages: [
-        { role: "system", content: SYSTEM },
+        { role: "system", content: PLANNER_SYSTEM },
         { role: "user", content: JSON.stringify({ seller: p.seller, invoice: p.invoice_ref, first_turn: p.first_turn, known_tickets: p.known_tickets, thread: p.history.slice(-8), question: p.question }) },
       ],
       response_format: { type: "json_schema", json_schema: { name: "evidence_plan", strict: true, schema: planJson } },

@@ -6,7 +6,8 @@ import { PgStore } from "../db/pgStore";
 import { approvalsFor, caseEvents, deliverEvent, getCase, latestResult, messagesFor, paymentsFor } from "../cases";
 import { baseFacts, executeEvidence, type EvidenceContext } from "./evidence";
 import { checkReply } from "./guard";
-import { planTurn } from "./planner";
+import { planTurn, PLANNER_SYSTEM } from "./planner";
+import { createHash } from "node:crypto";
 import type { EvidenceResult, Fact, Plan, TurnRecord, TurnStatus } from "./types";
 
 export const ASSISTANT_LABEL = (seller: string) => `${seller} Billing Assistant · powered by Resolve`;
@@ -20,6 +21,11 @@ function composeSystem(seller: string) {
 Use ONLY the facts provided; restate numbers and amounts exactly as written. When explaining a charge, give every count and its dollar amount from the facts (billed events, extra events, tickets closed by the buyer's employees, billable tickets) and the credit status, as a short list. Quote a clause only if it is in the facts. List the fact IDs you used in cited_fact_ids only; never write fact IDs or labels in the reply text.
 When the buyer asks what they owe or what to pay, state the amount currently due, and if the facts give a balance that depends on a pending step, also give it together with its condition. If the buyer mentions an amount that does not match the facts, say plainly that it does not match the records; never repeat it as true.
 If a credit is only proposed, say it is waiting for approval by the billing team; never promise it. Never mention internal systems, workspace IDs, source code, other customers or employees' names. Do not invent anything.`;
+}
+
+/** Fingerprint of the planner and composer instructions, frozen with each comparison. */
+export function promptFingerprint(seller: string) {
+  return "sha256:" + createHash("sha256").update(PLANNER_SYSTEM).update("\n---\n").update(composeSystem(seller)).digest("hex").slice(0, 16);
 }
 
 /** Deterministic composer: restates the facts in order. Used when the model is unavailable or fails checks. */
@@ -43,7 +49,7 @@ export async function composeReply(seller: string, question: string, history: { 
   return { ...d, model: res.model ?? model };
 }
 
-async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }) {
+export async function moneyState(caseId: string, invoiceId: string | undefined, r: { invoice: { amount_remaining_minor: number }; decision: { outcome: string } }) {
   const approvals = await approvalsFor(caseId);
   const applied = approvals.filter((a) => a.status === "applied" || a.status === "simulated_applied");
   const credit = applied.reduce((a, x) => a + Number(x.amount_minor), 0);
